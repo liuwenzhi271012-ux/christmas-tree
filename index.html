@@ -270,7 +270,7 @@
       </button>
       <div class="music-switch">
         <button class="action" id="music" type="button" aria-label="开启音乐" aria-pressed="false" title="开启音乐">
-          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>音乐</span>
+          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="musicLabel">音乐</span>
         </button>
         <button class="action" id="musicOptions" type="button" aria-label="音乐与视频平台" aria-controls="musicPanel" aria-expanded="false" title="音乐与视频平台">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
@@ -2136,6 +2136,7 @@
     melodyTimer=setTimeout(scheduleMelody,140);
   }
   const music=document.getElementById('music');
+  const musicLabel=document.getElementById('musicLabel');
   const musicPanel=document.getElementById('musicPanel'), musicOptions=document.getElementById('musicOptions');
   const soundTrack=document.getElementById('soundTrack');
   const soundState=document.getElementById('soundState'), soundFeedback=document.getElementById('soundFeedback');
@@ -2150,6 +2151,7 @@
     bili:{link:'https://www.bilibili.com/video/BV1vt411k7LF/',name:'平安夜 · 钢琴演奏'}
   };
   const builtinTrack={kind:'builtin',name:'平安夜',origin:'内置钟琴'};
+  const openingMusic=new AbortController();
   let track=builtinTrack, media=null, command=0, playPending=false;
 
   function showMusicPanel(open,returnFocus=false){
@@ -2162,16 +2164,18 @@
   }
   function updateMusic(state){
     soundTrack.textContent=track.name;soundState.textContent=track.origin+' · '+state;
+    musicLabel.textContent=state==='轻点页面播放'?'点按有声':'音乐';
     if(track.kind==='app'){
       music.removeAttribute('aria-pressed');
       music.title=track.webOnly?'打开官方歌曲页':'在'+track.origin+'中打开';
     }else{
       music.setAttribute('aria-pressed',String(musicOn));
-      music.title=playPending?'取消载入音乐':musicOn?'关闭音乐':'开启音乐';
+      music.title=playPending?'取消载入音乐':musicOn?'关闭音乐':state==='轻点页面播放'?'播放内置《平安夜》':'开启音乐';
     }
     music.setAttribute('aria-label',music.title);
   }
   function stopMusic(){
+    openingMusic.abort();
     command++;playPending=false;musicOn=false;clearTimeout(melodyTimer);
     if(master){master.gain.cancelScheduledValues(audio.currentTime);master.gain.value=0;}
     for(const osc of ringingNotes)osc.stop();
@@ -2230,7 +2234,8 @@
       feedback('链接已选中，请使用系统复制操作。');
     }
   });
-  async function playTrack(){
+  async function playTrack(automatic=false){
+    if(!automatic)openingMusic.abort();
     const ticket=++command;
     feedback('');
     if(track.kind==='app'){launchSoundApp();return;}
@@ -2241,7 +2246,12 @@
           const AudioEngine=window.AudioContext||window.webkitAudioContext;
           audio=new AudioEngine();master=audio.createGain();master.gain.value=0;master.connect(audio.destination);
         }
+        if(automatic && audio.state!=='running'){
+          // Some browsers leave resume() pending until the first trusted gesture.
+          playPending=false;updateMusic('轻点页面播放');
+        }
         await audio.resume();if(ticket!==command)return;
+        openingMusic.abort();
         musicOn=true;step=0;nextNote=audio.currentTime+.06;
         master.gain.setTargetAtTime(.28,audio.currentTime,.07);scheduleMelody();
       }else{
@@ -2264,9 +2274,28 @@
       }
       playPending=false;updateMusic('正在播放');
     }catch(error){
-      if(ticket!==command)return;stopMusic();updateMusic('未能播放');
+      if(ticket!==command)return;
+      if(automatic && error.name==='NotAllowedError'){
+        playPending=false;updateMusic('轻点页面播放');return;
+      }
+      stopMusic();updateMusic('未能播放');
       feedback(error.name==='NotAllowedError'?'请点音乐按钮，再次开始播放。':'无法播放这段音频，请检查格式、链接或访问权限。');
     }
+  }
+  function startOpeningMusic(){
+    const options={capture:true,signal:openingMusic.signal};
+    function unlock(event){
+      if(!event.isTrusted || document.hidden || event.target.closest?.('.music-switch, #musicPanel'))return;
+      if(event.type==='pointerdown' && (event.pointerType!=='mouse' || event.button!==0))return;
+      if(event.type==='pointerup' && event.pointerType==='mouse')return;
+      if(event.type==='keydown' && (event.key==='Escape' || event.repeat || event.metaKey || event.altKey || event.ctrlKey))return;
+      playTrack(true);
+    }
+    for(const type of ['pointerdown','pointerup','click','keydown'])document.addEventListener(type,unlock,options);
+    if(!document.hidden){playTrack(true);return;}
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden && !audio)playTrack(true);
+    },{signal:openingMusic.signal});
   }
   music.addEventListener('click',()=>{if(musicOn||playPending)stopMusic();else playTrack();});
   musicOptions.addEventListener('click',()=>showMusicPanel(musicPanel.hidden));
@@ -2402,6 +2431,7 @@
   const qqButton=platformChoices.find(button=>button.dataset.soundPlatform==='qq');
   qqButton.href=qqPreset.app;qqButton.target=qqPreset.webOnly?'_blank':'_self';
   beginOpening();makeSprites();resize();setPaused(paused);
+  startOpeningMusic();
   new ResizeObserver(()=>{if(W!==card.clientWidth || H!==card.clientHeight)resize();}).observe(card);
 })();
 </script>
