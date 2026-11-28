@@ -87,7 +87,9 @@
   .sound-platform small { color: var(--muted); font-size: 10px; line-height: 1.4; }
   .sound-platform:hover, .sound-platform[aria-pressed="true"] { border-color: var(--gold); background: #eacc9c10; }
   .sound-routes { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
-  .sound-routes button { border: 0; padding: 3px 0; color: var(--gold); background: none; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+  .sound-routes button, .sound-routes a { border: 0; padding: 3px 0; color: var(--gold); background: none; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+  a.sound-platform { text-decoration: none; }
+  .sound-platform[aria-current="true"] { border-color: var(--gold); }
   @media (max-width: 720px) {
     .music-switch #music { height: 32px; }
     .sound-panel { right: 16px; top: 66px; }
@@ -294,12 +296,14 @@
       <input type="file" id="soundFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.aiff,.webm" hidden>
     </div>
     <div class="sound-platforms" aria-label="在设备上的 App 打开节日曲目" role="group">
-      <button class="sound-platform" data-sound-platform="qq" type="button" aria-pressed="false"><strong>QQ 音乐</strong><small>铃儿响叮当</small></button>
+      <a class="sound-platform" data-sound-platform="qq" href="https://i.y.qq.com/v8/playsong.html?songid=107296448&amp;songmid=00424f9M2WRZs7" rel="noopener noreferrer"><strong>QQ 音乐</strong><small>铃儿响叮当</small></a>
       <button class="sound-platform" data-sound-platform="netease" type="button" aria-pressed="false"><strong>网易云音乐</strong><small>圣诞快乐，劳伦斯先生</small></button>
       <button class="sound-platform" data-sound-platform="bili" type="button" aria-pressed="false"><strong>哔哩哔哩</strong><small>平安夜 · 钢琴视频</small></button>
     </div>
     <div id="soundRoutes" class="sound-routes" hidden>
-      <button type="button" id="retrySoundApp">再次打开 App</button>
+      <a id="retrySoundApp" rel="noopener noreferrer">再次打开 App</a>
+      <a id="qqOfficial" target="_blank" rel="noopener noreferrer" hidden>QQ 音乐歌曲页</a>
+      <button type="button" id="copySongName" hidden>复制歌名</button>
       <button type="button" id="copySoundLink">复制链接</button>
     </div>
     <form class="sound-link-form" id="soundForm">
@@ -2137,6 +2141,8 @@
   const soundState=document.getElementById('soundState'), soundFeedback=document.getElementById('soundFeedback');
   const soundFile=document.getElementById('soundFile'), soundUrl=document.getElementById('soundUrl');
   const soundRoutes=document.getElementById('soundRoutes');
+  const retryApp=document.getElementById('retrySoundApp'), qqOfficial=document.getElementById('qqOfficial');
+  const copySongName=document.getElementById('copySongName');
   const platformChoices=[...document.querySelectorAll('[data-sound-platform]')];
   const seasonalTracks={
     qq:{link:'https://i.y.qq.com/v8/playsong.html?songid=107296448&songmid=00424f9M2WRZs7',name:'Jingle Bells · Pat Boone'},
@@ -2158,7 +2164,7 @@
     soundTrack.textContent=track.name;soundState.textContent=track.origin+' · '+state;
     if(track.kind==='app'){
       music.removeAttribute('aria-pressed');
-      music.title='在'+track.origin+'中打开';
+      music.title=track.webOnly?'打开官方歌曲页':'在'+track.origin+'中打开';
     }else{
       music.setAttribute('aria-pressed',String(musicOn));
       music.title=playPending?'取消载入音乐':musicOn?'关闭音乐':'开启音乐';
@@ -2178,25 +2184,40 @@
     if(media){media.removeAttribute('src');media.load();media=null;}
     if(track.objectUrl)URL.revokeObjectURL(track.url);
     track=next;feedback('');updateMusic('已选择');
-    for(const button of platformChoices)button.setAttribute('aria-pressed',String(button.dataset.soundPlatform===track.platform));
+    for(const button of platformChoices){
+      button.setAttribute(button.tagName==='A'?'aria-current':'aria-pressed',String(button.dataset.soundPlatform===track.platform));
+    }
     soundRoutes.hidden=track.kind!=='app';
+    if(track.kind==='app'){
+      retryApp.href=track.app;retryApp.target=track.webOnly?'_blank':'_self';
+      retryApp.textContent=track.webOnly?'打开官方分享页':'再次打开 App';
+    }
+    qqOfficial.hidden=track.platform!=='qq' || !!track.webOnly;
+    if(qqOfficial.hidden)qqOfficial.removeAttribute('href');else qqOfficial.href=track.share;
+    copySongName.hidden=track.platform!=='qq' || !track.songName;
+  }
+  function showHandoffHelp(){
+    if(track.webOnly){
+      updateMusic('官方分享页');feedback('在 QQ 音乐分享页选择「打开客户端」，也可以复制链接。');
+    }else{
+      updateMusic('已请求系统打开 App');
+      if(track.platform==='qq' && track.app.startsWith('tencent:')){
+        feedback('若未弹出客户端，可在 Edge 或 Chrome 打开本页再试。也可按 Windows 键搜索「QQ音乐」，打开后粘贴歌名。');
+      }else if(track.platform==='qq')feedback('若出现系统提示，请选择打开。没有反应时，可在系统浏览器重试，或在 QQ 音乐中搜索歌曲。');
+      else if(track.homeOnly)feedback('此分享链接未包含曲目编号。可复制链接，在 App 中打开。');
+      else feedback('若 App 未打开，请确认已安装客户端，或复制链接到 App 中播放。');
+    }
   }
   function launchSoundApp(){
-    if(track.kind!=='app')return;
-    const handoff=document.createElement('a');
-    handoff.href=track.app;handoff.target='_self';handoff.hidden=true;
-    musicPanel.append(handoff);
-    try{
-      // Keep the OS protocol request inside the original click or form submit.
-      handoff.click();
-      updateMusic('已请求系统打开 App');
-      if(track.homeOnly)feedback('此分享链接未包含曲目编号。可复制链接，在 App 中打开。');
-      else feedback('若 App 未打开，请确认已安装客户端，或复制链接到 App 中播放。');
-    }catch{
-      updateMusic('未能唤起 App');feedback('请手动打开客户端，再复制链接到 App 中播放。');
-    }finally{handoff.remove();}
+    if(track.kind==='app')retryApp.click();
   }
-  document.getElementById('retrySoundApp').addEventListener('click',launchSoundApp);
+  retryApp.addEventListener('click',showHandoffHelp);
+  copySongName.addEventListener('click',async()=>{
+    const name=track.songName;
+    if(!name)return;
+    try{await navigator.clipboard.writeText(name);feedback('已复制「'+name+'」，可在 QQ 音乐中搜索。');}
+    catch{soundUrl.value=name;soundUrl.focus();soundUrl.select();feedback('歌名已选中，可使用系统复制操作。');}
+  });
   document.getElementById('copySoundLink').addEventListener('click',async()=>{
     const selected=track;
     if(!selected.share)return;
@@ -2260,7 +2281,11 @@
   for(const button of platformChoices)button.addEventListener('click',()=>{
     const preset=seasonalTracks[button.dataset.soundPlatform];
     const picked=parseMusicLink(preset.link);picked.name=preset.name;
-    selectTrack(picked);playTrack();
+    if(picked.platform==='qq'){
+      picked.songName='Jingle Bells Pat Boone';
+      selectTrack(picked);showHandoffHelp();
+      // The visible link itself receives the original, trusted tap and navigates by default.
+    }else{selectTrack(picked);playTrack();}
   });
   document.getElementById('soundLocal').addEventListener('click',()=>soundFile.click());
   soundFile.addEventListener('change',()=>{
@@ -2305,14 +2330,29 @@
   function qqTrack(url){
     const q=url.searchParams, hash=new URLSearchParams(url.hash.slice(1));
     const pathKey=url.pathname.match(/\/(?:songDetail|song)\/([0-9A-Za-z]+)(?:\.html)?\/?$/i)?.[1];
-    const raw=q.get('songid')||q.get('songId')||pathKey||'';
-    const mid=[q.get('songmid'),q.get('songMid'),hash.get('mid'),pathKey,raw].find(validMid);
+    const id=[q.get('songid'),q.get('songId'),hash.get('songid'),pathKey].find(digits);
+    const mid=[q.get('songmid'),q.get('songMid'),q.get('mid'),hash.get('mid'),pathKey,q.get('songid')].find(validMid);
+    const type=/^\d{1,4}$/.test(q.get('songtype')||'')?Number(q.get('songtype')):0;
+    url.protocol='https:';
     const base={platform:'qq',origin:'QQ 音乐',name:'分享的单曲',kind:'app',share:url.href};
-    if(!mid && !digits(raw))return {...base,app:'qqmusic://qq.com/ui/musicHall',homeOnly:true};
-    const song=mid?{songmid:mid}:{songid:raw};
-    song.type=q.get('songtype')&&/^\d+$/.test(q.get('songtype'))?q.get('songtype'):'0';
+    const official={...base,app:url.href,webOnly:true};
+    const ua=navigator.userAgent, appleMobile=/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    const android=/Android/i.test(ua), harmony=/OpenHarmony|HarmonyOS/i.test(ua);
+    if(!appleMobile && !android && !harmony){
+      const client=/Windows/i.test(ua)?'tencent':/Macintosh|Mac OS X/i.test(ua)?'qqmusicmac':'';
+      // The QQ Music desktop handler takes the numeric song ID and uses double separators.
+      if(!id || !client)return official;
+      return {...base,app:client+'://QQMusic/?version==1173&&from==y.qq.com&&cmd_count==1&&cmd_0==playsong&&id_0=='+id+'&&songtype_0=='+type+'&&info_0==&&quality_0==quality'};
+    }
+    if(!mid&&!id)return official;
+    const song=mid?{songmid:mid,type}:{songid:id,type};
     const payload={song:[song],action:'play',hideLoading:'1'};
-    return {...base,app:'qqmusic://qq.com/media/playSonglist?p='+encodeURIComponent(JSON.stringify(payload))};
+    const native='qqmusic://qq.com/media/playSonglist?p='+encodeURIComponent(JSON.stringify(payload));
+    if(appleMobile||harmony)return {...base,app:'https://music.qq.com/unilink/download.html?scheme='+encodeURIComponent(native)};
+    if(/Chrome\//i.test(ua) && !/MicroMessenger|\bQQ\//i.test(ua)){
+      return {...base,app:'intent:'+native.slice('qqmusic:'.length)+'#Intent;scheme=qqmusic;package=com.tencent.qqmusic;S.browser_fallback_url='+encodeURIComponent(url.href)+';end'};
+    }
+    return {...base,app:native};
   }
   function neteaseTrack(url){
     const song=url.hash.startsWith('#/')?new URL(url.origin+url.hash.slice(1)):url;
@@ -2350,7 +2390,7 @@
   const submitMusic=document.getElementById('soundSubmit');
   soundUrl.addEventListener('input',()=>{
     const entry=parseMusicLink(soundUrl.value);
-    submitMusic.textContent=entry?.kind==='app'?'打开 App':entry?.kind==='media'?'播放':'添加';
+    submitMusic.textContent=entry?.webOnly?'打开分享页':entry?.kind==='app'?'打开 App':entry?.kind==='media'?'播放':'添加';
     feedback('');
   });
   document.getElementById('soundForm').addEventListener('submit',event=>{
@@ -2358,6 +2398,9 @@
     if(!entry){feedback('请粘贴 QQ 音乐、网易云或 B 站的分享链接，也可输入 BV 号、QQ 歌曲 MID 或音频文件直链。');soundUrl.focus();return;}
     selectTrack(entry);playTrack();
   });
+  const qqPreset=parseMusicLink(seasonalTracks.qq.link);
+  const qqButton=platformChoices.find(button=>button.dataset.soundPlatform==='qq');
+  qqButton.href=qqPreset.app;qqButton.target=qqPreset.webOnly?'_blank':'_self';
   beginOpening();makeSprites();resize();setPaused(paused);
   new ResizeObserver(()=>{if(W!==card.clientWidth || H!==card.clientHeight)resize();}).observe(card);
 })();
