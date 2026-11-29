@@ -242,8 +242,7 @@
   .intro-hud[hidden], .card.is-opening footer .hint, .card.in-bullet-time footer .hint { display: none; }
   .intro-meter { width: clamp(28px, 4vw, 58px); height: 1px; background: #97745666; }
   .intro-meter i { display: block; height: 1px; background: var(--gold); transform-origin: left; transform: scaleX(0); }
-  .intro-skip { border: 0; background: none; padding: 5px 2px; color: var(--gold); font-size: inherit; pointer-events: auto; }
-  .intro-skip:hover { text-decoration: underline; }
+  #card[inert] .actions, #card[inert] .view-actions, #card[inert] .palette { opacity: .48; }
   @media (max-width: 360px) { .intro-hud { gap: 6px; } .intro-meter { width: 18px; } }
   #gestureToggle { position: relative; }
   #gestureToggle[aria-expanded="true"], #gestureToggle[aria-pressed="true"], #gestureToggle[data-active="true"] { color: var(--gold); border-color: var(--gold); }
@@ -273,8 +272,9 @@
 </style>
 </head>
 <body>
-<main class="card" id="card">
-  <canvas id="scene" aria-label="立体流光圣诞树。拖动或用方向键旋转，左右转动会点亮流星，也可用触控板横滑。Q、E 键侧转，双指或加减号缩放，Home 键回正。" tabindex="0" role="img"></canvas>
+<p class="sr" id="filmStatus" role="status">正在点亮圣诞树，两段开场动画结束后可操作。</p>
+<main class="card is-opening" id="card" inert>
+  <canvas id="scene" aria-label="立体流光圣诞树。拖动或用方向键旋转，左右可环绕一周，上下各限 15 度。双指或加减号缩放，Home 键回正。" tabindex="0" role="img"></canvas>
   <input id="photoInput" class="sr" type="file" accept="image/*" multiple aria-label="选择要挂到圣诞树上的照片" tabindex="-1">
   <header>
     <div class="brand" aria-label="Noël">
@@ -316,8 +316,10 @@
       <button class="sound-close" id="gestureDismiss" type="button" aria-label="收起手势面板" title="收起面板"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
     <dl class="gesture-guide">
-      <dt>旋转</dt><dd>张开一只手，上下或左右移动手掌。</dd>
+      <dt>旋转</dt><dd>张掌左右移动可环绕，上下移动可俯仰各 15°。</dd>
       <dt>缩放</dt><dd>捏合拇指和食指，上移放大，下移缩小。</dd>
+      <dt>分解</dt><dd>握拳约一秒，让树散成六道星流。</dd>
+      <dt>组装</dt><dd>食指、中指比出 V 字约一秒，让星流回到枝头。</dd>
     </dl>
     <video id="gestureVideo" aria-label="镜像摄像头预览" muted playsinline autoplay disablepictureinpicture hidden></video>
     <p id="gestureStatus" role="status" aria-live="polite" aria-atomic="true">摄像头已关闭</p>
@@ -392,13 +394,12 @@
     </form>
   </dialog>
   <footer>
-    <div class="intro-hud" id="treeIntro" hidden>
-      <span role="status">正在点亮圣诞树</span><span class="intro-meter" aria-hidden="true"><i></i></span>
-      <button class="intro-skip" type="button">跳过开场</button>
+    <div class="intro-hud" id="treeIntro">
+      <span role="status">点亮圣诞树 · 1/2</span><span class="intro-meter" aria-hidden="true"><i></i></span>
     </div>
     <div class="hint">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" aria-hidden="true"><rect x="5.8" y="2.5" width="12.4" height="19" rx="6.2"/><path d="M12 6v4"/></svg>
-      <span title="向任意方向拖动可旋转；左右拖动或在触控板上横滑可点亮流星">拖动旋转</span><span class="dot">/</span><span class="mouse-hint">滚轮缩放</span><span class="touch-hint">双指缩放</span><span class="dot photo-hint">/</span><span class="photo-hint">点照片查看</span>
+      <span title="左右拖动可环绕一周，上下拖动可俯仰各 15°">拖动旋转</span><span class="dot">/</span><span class="mouse-hint">滚轮缩放</span><span class="touch-hint">双指缩放</span><span class="dot photo-hint">/</span><span class="photo-hint">点照片查看</span>
     </div>
     <div class="view-actions">
     <button class="pause" id="resetView" type="button" aria-label="恢复正面视角" title="恢复正面视角（Home）">
@@ -486,7 +487,8 @@
     }
   };
   let theme = palettes.ruby, W = 0, H = 0, dpr = 1, mobile = false;
-  let cx = 0, cy = 0, base = 0, treeHeight = 0, scale = 0, time = 0, zoom = 1;
+  const homeZoom=1.60;
+  let cx = 0, cy = 0, base = 0, treeHeight = 0, scale = 0, time = 0, zoom = homeZoom;
   let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame = 0, lastTime = 0, background, baubleSprites, glowSprites, groundTexture;
   const foliage = [], ornaments = [], twinkles = [], airborne = [], snow = [], sky = [];
@@ -731,62 +733,45 @@
       c.fillStyle='#fff2d8';c.globalAlpha=.8;c.beginPath();c.ellipse(23,20,4,2.7,-.65,0,TAU);c.fill();return el;
     });
   }
-  // Screen-space drag increments compose as quaternions, so a drag can cross either pole.
+  // Orbit around the upright tree. World yaw and camera pitch have independent limits.
   const pivotY=.50, view=new Float64Array(9);
-  function turn(x,y,z){
-    const a=Math.hypot(x,y,z), k=a?Math.sin(a/2)/a:0;
-    return [x*k,y*k,z*k,Math.cos(a/2)];
-  }
-  function compose(a,b){
-    const [x,y,z,w]=a, [i,j,k,s]=b;
-    const q=[w*i+x*s+y*k-z*j,w*j+y*s+z*i-x*k,w*k+z*s+x*j-y*i,w*s-x*i-y*j-z*k];
-    const length=Math.hypot(...q);
-    return q.map(value=>value/length);
-  }
-  const frontView=compose(turn(.135,0,0),turn(0,-.36,0));
-  let orientation=frontView;
+  const homePitch=.135, homeYaw=-.36, pitchLimit=Math.PI/12;
+  let cameraPitch=homePitch, cameraYaw=homeYaw;
   const autoSpin=.19, shotSeconds=4.65;
   const introHud=document.getElementById('treeIntro'), introMeter=introHud.querySelector('i');
-  const opening={active:false,progress:1,start:null,manualStart:null,manualProgress:0,origins:null};
+  const opening={active:false,progress:1,origins:null};
   const bulletSeconds=4.35;
-  let bullet=null, clockRecovery=null, fracture=null;
+  let bullet=null, fracture=null,filmElapsed=0;
+  const filmStatus=document.getElementById('filmStatus');
   function fadeBetween(from,to,value){
     const t=clamp((value-from)/(to-from),0,1);
     return t*t*(3-2*t);
   }
   function applyShotCamera(t){
+    if(lowMotion.matches)t=1;
     const approach=fadeBetween(.17,1,t);
     // The orbit's final angular velocity matches the continuous rotation of the live scene.
     const yaw=.61*(1-fadeBetween(0,1,t))+autoSpin*shotSeconds*t*t*(1-t);
     const elevation=-.17*(1-approach)+.045*Math.sin(Math.PI*t)**2;
-    orientation=compose(turn(elevation,0,0),compose(frontView,turn(0,yaw,0)));
-    zoom=.79+.21*approach;
+    cameraPitch=clamp(homePitch+elevation,-pitchLimit,pitchLimit);
+    cameraYaw=homeYaw+yaw;
+    zoom=homeZoom*(1-.12*Math.sin(Math.PI*approach)**2);
   }
   function beginOpening(){
-    if(paused || document.hidden)return;
     const origins=new Float32Array(foliage.length*4);
     for(let i=0;i<foliage.length;i++){
       const p=foliage[i], k=i*4, ribbon=i%5;
       const band=random(), phase=TAU*(ribbon/5+band*.82)+(random()-.5)*.18;
       const radius=.39+.63*band+random()*.17;
-      origins[k]=Math.cos(phase)*radius;
-      origins[k+1]=.18+band*.62+Math.sin(phase)*.16+(random()-.5)*.15;
-      origins[k+2]=Math.sin(phase)*radius;
+      origins[k]=lowMotion.matches?p.x:Math.cos(phase)*radius;
+      origins[k+1]=lowMotion.matches?p.y:.18+band*.62+Math.sin(phase)*.16+(random()-.5)*.15;
+      origins[k+2]=lowMotion.matches?p.z:Math.sin(phase)*radius;
       origins[k+3]=.33*p.y+random()*.16;
     }
     opening.origins=origins;
     opening.progress=0;opening.active=true;
     card.classList.add('is-opening');introHud.hidden=false;
     applyShotCamera(0);
-  }
-  function finishOpening(setFront=false,orbitStart=null){
-    if(!opening.active)return;
-    if(setFront && opening.manualStart===null){orientation=frontView;zoom=1;}
-    opening.progress=1;opening.active=false;opening.origins=null;
-    card.classList.remove('is-opening');
-    if(orbitStart!==null){startBullet(orbitStart);return;}
-    if(introHud.contains(document.activeElement))canvas.focus({preventScroll:true});
-    introHud.hidden=true;
   }
   // Three winding arms share a warped disk; the outer, broken arcs sit on inclined planes.
   function galaxyPoint(arm,u,out){
@@ -816,22 +801,38 @@
     const tracks=Array.from({length:6},(_,arm)=>Array.from({length:61},(_,j)=>galaxyPoint(arm,j/60,{})));
     return {targets,tracks,mix:0,spread:0,angle:0,home:1,compact:0,disk:0,cos:1,sin:0,returnFrom:0,returnTime:0};
   }
+  let gestureForm=null;
+  function setGalaxyForm(scattered){
+    if(!cinematicComplete || document.hidden || placementActive() || !photoViewer.hidden)return;
+    const target=scattered?1:0;
+    if((gestureForm?.target??0)===target)return;
+    if(!gestureForm){
+      gestureForm={progress:0,target:0};
+      fracture=makeFracture();
+    }
+    gestureForm.target=target;
+    if(paused || lowMotion.matches)advanceGestureForm(2);
+    requestSceneUpdate();
+  }
+  function advanceGestureForm(dt){
+    if(!gestureForm)return;
+    const {target}=gestureForm, speed=dt/(target?1.7:1.95);
+    const p=gestureForm.progress=clamp(gestureForm.progress+(target?speed:-speed),0,1);
+    fracture.mix=fadeBetween(0,.60,p);
+    fracture.spread=fadeBetween(.15,1,p);
+    fracture.angle=1.4*(1-fracture.spread)+.28*Math.sin(Math.PI*p);
+    if(!p && !target){fracture=null;gestureForm=null;}
+  }
   function startBullet(now){
     fracture=makeFracture();
-    bullet={start:now, entry:orientation, zoom, spin:0, rate:1};
-    introHud.querySelector('[role=status]').textContent='子弹时间';
-    introHud.querySelector('button').textContent='跳过环绕';
+    bullet={start:now, entryYaw:cameraYaw, entryPitch:cameraPitch, zoom, spin:0, rate:1};
+    introHud.querySelector('[role=status]').textContent='子弹时间 · 2/2';
+    filmStatus.textContent='正在播放第二段子弹时间动画。';
     introMeter.style.transform='scaleX(0)';
     introHud.hidden=false;card.classList.add('in-bullet-time');
   }
-  function endBullet(now){
-    if(!bullet)return;
-    // An early takeover retains the last displayed camera pose and gently releases the clock.
-    clockRecovery=bullet.rate<1?{rate:bullet.rate,start:now}:null;
-    bullet=null;
-    if(fracture.mix>.0001){fracture.returnFrom=fracture.mix;fracture.returnTime=0;}
-    else fracture=null;
-    if(introHud.contains(document.activeElement))canvas.focus({preventScroll:true});
+  function endBullet(){
+    bullet=null;fracture=null;
     introHud.hidden=true;card.classList.remove('in-bullet-time');
   }
   function updateBullet(now,dt){
@@ -841,68 +842,36 @@
     const sceneDelta=dt*(bullet.rate+rate)*.5;
     bullet.rate=rate;bullet.spin-=autoSpin*sceneDelta;
     // The world-space cloud holds one exact pose through the middle of the camera pass.
-    fracture.mix=fadeBetween(.015,.172,t)*(1-fadeBetween(.70,.985,t));
+    fracture.mix=fadeBetween(.015,.172,t)*(1-fadeBetween(.70,.985,t))*(lowMotion.matches?.085:1);
     fracture.spread=fadeBetween(.135,.35,t);
     fracture.angle=(1-fracture.spread)*1.55+(1-fracture.mix)*fracture.spread*.73;
     // The tree keeps its own slowed spin. The observer travels in real time around it.
     const arc=t*t*t*(t*(6*t-15)+10);
     const closePass=Math.sin(Math.PI*t)**2;
-    const rise=.31*closePass, bank=.042*closePass*Math.sin(t*TAU);
-    orientation=compose(turn(rise,0,bank),compose(bullet.entry,turn(0,bullet.spin-2.78*arc,0)));
-    zoom=bullet.zoom*(1+(mobile?.14:.21)*closePass);
+    cameraPitch=bullet.entryPitch+(lowMotion.matches?0:(pitchLimit-bullet.entryPitch)*closePass);
+    cameraYaw=bullet.entryYaw+(lowMotion.matches?0:bullet.spin-2.78*arc);
+    zoom=bullet.zoom*(1+(lowMotion.matches?0:(mobile?.14:.21)*closePass));
     introMeter.style.transform='scaleX('+t+')';
-    if(t>=1)endBullet(now);
+    if(t>=1)endBullet();
     return sceneDelta;
   }
   function normalSceneDelta(now,dt){
-    if(fracture && fracture.returnFrom){
-      fracture.returnTime+=dt;
-      fracture.mix=fracture.returnFrom*(1-fadeBetween(0,.38,fracture.returnTime));
-      if(fracture.mix<=0)fracture=null;
-    }
-    if(!clockRecovery)return dt;
-    const easing=fadeBetween(0,260,now-clockRecovery.start);
-    const rate=clockRecovery.rate+(1-clockRecovery.rate)*easing;
-    if(easing===1)clockRecovery=null;
-    return dt*rate;
-  }
-  function takeShotCamera(){
-    if(bullet)endBullet(performance.now());
-    if(!opening.active || opening.manualStart!==null)return;
-    opening.manualStart=performance.now();
-    opening.manualProgress=opening.progress;
+    advanceGestureForm(dt);
+    return dt;
   }
   function updateOpening(now){
-    if(opening.start===null)opening.start=now;
-    if(opening.manualStart===null){
-      opening.progress=clamp((now-opening.start)/(shotSeconds*1000),0,1);
-      applyShotCamera(opening.progress);
-    } else {
-      const end=fadeBetween(0,560,now-opening.manualStart);
-      opening.progress=opening.manualProgress+(1-opening.manualProgress)*end;
-    }
+    opening.progress=clamp(now/(shotSeconds*1000),0,1);
+    applyShotCamera(opening.progress);
     introMeter.style.transform='scaleX('+opening.progress+')';
-    if(opening.progress>=1)finishOpening(false,opening.manualStart===null ? now : null);
+    if(opening.progress===1){
+      opening.active=false;opening.origins=null;
+      card.classList.remove('is-opening');startBullet(now);
+    }
   }
-  function skipOpening(){
-    if(bullet){endBullet(performance.now());return;}
-    if(!opening.active)return;
-    finishOpening(true);render();
-  }
-  introHud.querySelector('button').addEventListener('click',skipOpening);
-  document.addEventListener('keydown',event=>{
-    if((opening.active || bullet) && event.key==='Escape' && !event.defaultPrevented && !event.target.closest?.('dialog,[role=dialog]'))skipOpening();
-  });
-  // Capture camera input before the regular controls read the current pose.
-  for(const event of ['pointerdown','wheel','keydown']){
-    canvas.addEventListener(event,takeShotCamera,{capture:true,passive:true});
-  }
-  document.getElementById('resetView').addEventListener('click',takeShotCamera,{capture:true});
   function updateView(){
-    const [x,y,z,w]=orientation;
-    view.set([1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
-      2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
-      2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]);
+    const c=Math.cos(cameraYaw),s=Math.sin(cameraYaw);
+    const cp=Math.cos(cameraPitch),sp=Math.sin(cameraPitch);
+    view.set([c,0,s, sp*s,cp,-sp*c, -cp*s,sp,cp*c]);
   }
   function place(p,out=[]){
     const y=p.y-pivotY, x=p.x, z=p.z;
@@ -1002,7 +971,7 @@
     const q=[0,0,0], wave=.5+.56*Math.sin(time*.77);
     const growth=clamp(opening.progress/.62,0,1);
     const origins=growth<1?opening.origins:null, moving={x:0,y:0,z:0};
-    const twist=(1-growth)*1.43, c=Math.cos(twist), s=Math.sin(twist);
+    const twist=lowMotion.matches?0:(1-growth)*1.43, c=Math.cos(twist), s=Math.sin(twist);
     driftingLights.length=0;
     const f=fracture?.mix>0?fracture:null;
     const push=origins||f?0:motionField.push, pull=origins||f?0:motionField.pull;
@@ -1417,7 +1386,7 @@
     ribbonActive=false;ribbonInputAt.fill(-Infinity);
   }
   function exciteRibbon(channel,delta,now){
-    if(document.hidden || bullet || (opening.active && opening.manualStart===null))return;
+    if(document.hidden || !cinematicComplete)return;
     if(!ribbonActive){ribbonActive=true;ribbonFrame=now;}
     const fresh=now-ribbonInputAt[channel]>.20;
     const power=clamp(Math.abs(delta)*(channel<2?5:2.8)+(fresh?.64:0),.015,1);
@@ -1597,12 +1566,15 @@
     yawFlow.inputAt=-Infinity;
     shells.length=0;
   }
-  function changeOrientation(dx,dy,dz){
-    orientation=compose(turn(dx,dy,dz),orientation);
+  function changeOrientation(dx,dy){
+    const nextPitch=clamp(cameraPitch+dx,-pitchLimit,pitchLimit);
+    dx=nextPitch-cameraPitch;
+    cameraPitch=nextPitch;cameraYaw=(cameraYaw+dy)%TAU;
+    if(!dx && !dy)return;
     if(paused || lowMotion.matches || placementActive() || !photoViewer.hidden)return;
     const now=performance.now()/1000;
     const dt=clamp(now-motionField.spinAt,1/180,.14), blend=1-Math.exp(-dt*22);
-    const deltas=[dx,dy,dz], axis=motionField.angular;
+    const deltas=[dx,dy*Math.cos(cameraPitch),dy*Math.sin(cameraPitch)], axis=motionField.angular;
     for(let i=0;i<3;i++)axis[i]+=(clamp(deltas[i]/dt,-8,8)-axis[i])*blend;
     motionField.spinAt=now;
     if(Math.abs(dy)>.0004 && Math.abs(dy)>=Math.abs(dx)*.52){
@@ -1804,11 +1776,14 @@
     const halfWidth=.53*Math.abs(view[1])+.44*Math.hypot(view[0],view[2]);
     const fit=mobile?Math.min(treeHeight,(W*.49)/(halfWidth*1.04)):treeHeight;
     scale=fit*zoom;
+    // Frame the desktop close-up from the crown. Zooming back out brings the rings into view.
+    cy=base-treeHeight*pivotY;
+    if(!mobile)cy=Math.max(cy,Math.min(H*.11,90)+.56*scale);
     const now=performance.now()/1000;
     if(ribbonActive && (fracture || opening.active))ribbonFrame=now;
     else advanceRibbonLight(now);
-    if(fracture && (placementActive() || !photoViewer.hidden)){
-      if(bullet)endBullet(performance.now());
+    if(cinematicComplete && fracture && (placementActive() || !photoViewer.hidden)){
+      gestureForm=null;
       fracture=null;
     }
     if(fracture?.mix>0){
@@ -1860,32 +1835,35 @@
       awaitingFinalPaint=false;
       if(opening.active || bullet || fracture || document.hidden)return;
       cinematicComplete=true;
+      card.inert=false;
+      filmStatus.textContent='开场结束，可以操作圣诞树了。';
       card.setAttribute('data-cinematic-complete','');
       card.dispatchEvent(new CustomEvent('tree:cinematic-complete',{bubbles:true}));
     });
   }
   function tick(now){
     frame=0;
-    if(paused || document.hidden) {lastTime=0;return;}
+    if((paused && cinematicComplete) || document.hidden) {lastTime=0;return;}
     if(!lastTime || now-lastTime>=1000/60-.8){
       const dt=lastTime?Math.min(.085,(now-lastTime)/1000):0;lastTime=now;
       const busy=placementActive() || !photoViewer.hidden;
-      if(busy && opening.active)finishOpening();
-      if(busy && bullet)endBullet(now);
+      if(!cinematicComplete)filmElapsed+=dt*1000;
       if(opening.active){
-        time+=dt;updateOpening(now);
+        if(!lowMotion.matches)time+=dt;
+        updateOpening(filmElapsed);
       } else if(bullet){
-        time+=updateBullet(now,dt);
-      } else {
+        const elapsed=updateBullet(filmElapsed,dt);
+        if(!lowMotion.matches)time+=elapsed;
+      } else if(cinematicComplete){
         const sceneDelta=normalSceneDelta(now,dt);
         time+=sceneDelta;
-        if(!busy && !pointers.size)orientation=compose(orientation,turn(0,-sceneDelta*autoSpin,0));
+        if(!busy && !pointers.size)cameraYaw=(cameraYaw-sceneDelta*autoSpin)%TAU;
       }
       render();
     }
     frame=requestAnimationFrame(tick);
   }
-  function schedule(){if(!frame && !paused && !document.hidden) frame=requestAnimationFrame(tick);}
+  function schedule(){if(!frame && (!paused || !cinematicComplete) && !document.hidden) frame=requestAnimationFrame(tick);}
   const photoInput=document.getElementById('photoInput');
   const addPhotos=document.getElementById('addPhotos');
   const photoViewer=document.getElementById('photoViewer');
@@ -2004,7 +1982,7 @@
     const count=photos.length;
     addPhotos.querySelector('span').textContent=count?'照片 '+count:'添加照片';
     addPhotos.setAttribute('aria-label',count?'添加照片，树上已有 '+count+' 张':'添加照片到圣诞树');
-    canvas.setAttribute('aria-label','立体流光圣诞树，共有 '+count+' 张照片。拖动或用方向键全向旋转，左右转动会点亮流星，也可用触控板横滑。Q、E 键侧转，双指或滚轮缩放，Home 键回正，点按照片查看。');
+    canvas.setAttribute('aria-label','立体流光圣诞树，共有 '+count+' 张照片。拖动或用方向键旋转，左右可环绕一周，上下各限 15 度。双指或滚轮缩放，Home 键回正，点按照片查看。');
   }
   addPhotos.addEventListener('click',()=>photoInput.click());
   photoInput.addEventListener('change',async()=>{
@@ -2199,11 +2177,6 @@
   function setPaused(state){
     paused=state;lastTime=0;
     if(state){settleMotion();requestSceneUpdate();}
-    if(state && opening.active){finishOpening();render();}
-    if(state && fracture){
-      if(bullet)endBullet(performance.now());
-      fracture=null;render();
-    }
     pauseButton.setAttribute('aria-pressed',String(paused));
     document.getElementById('playText').textContent=paused?'继续播放':'暂停流光';
     document.getElementById('playPath').setAttribute('d',paused?'M4 2l10 6-10 6z':'M4 2h2.5v12H4zm5.5 0H12v12H9.5z');
@@ -2212,18 +2185,15 @@
   pauseButton.addEventListener('click',()=>setPaused(!paused));
   document.addEventListener('visibilitychange',()=>{
     lastTime=0;
-    if(document.hidden && opening.active)finishOpening(true);
-    if(document.hidden && bullet)endBullet(performance.now());
-    if(document.hidden)fracture=null;
     if(document.hidden)settleMotion();
     if(!document.hidden && paused)requestSceneUpdate();
     schedule();
   });
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',e=>setPaused(e.matches));
   const pointers=new Map(); let tapCandidate=null;
-  function fingerPair(){
+  function fingerDistance(){
     const [a,b]=pointers.values(), dx=b.x-a.x,dy=b.y-a.y;
-    return {distance:Math.hypot(dx,dy),angle:Math.atan2(dy,dx)};
+    return Math.hypot(dx,dy);
   }
   // Pointer events can arrive several times per display refresh. Draw the final pose once.
   let manualFrame=0;
@@ -2235,12 +2205,12 @@
       if(paused && !document.hidden)render();
     });
   }
-  function resetView(){orientation=frontView;zoom=1;settleMotion();requestSceneUpdate();}
+  function resetView(){cameraPitch=homePitch;cameraYaw=homeYaw;zoom=homeZoom;settleMotion();requestSceneUpdate();}
   document.getElementById('resetView').addEventListener('click',resetView);
   function dragRate(){return Math.PI/Math.max(170,treeHeight*.63);}
   function changeZoom(factor){
     const previous=zoom;
-    zoom=clamp(zoom*factor,.64,mobile?1.38:1.52);
+    zoom=clamp(zoom*factor,.64,homeZoom*(mobile?1.38:1.52));
     zoomImpulse(Math.log(zoom/previous));
     requestSceneUpdate();
   }
@@ -2267,20 +2237,17 @@
       }
       return;
     }
-    const oldPair=pointers.size===2?fingerPair():null;
+    const oldDistance=pointers.size===2?fingerDistance():0;
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(tapCandidate?.id===e.pointerId && Math.hypot(e.clientX-tapCandidate.x,e.clientY-tapCandidate.y)>8)tapCandidate.moved=true;
     if(pointers.size===1){
       if((tapCandidate?.photo||tapCandidate?.placing) && !tapCandidate.moved)return;
       const rate=dragRate();
-      changeOrientation((e.clientY-prev.y)*rate,(e.clientX-prev.x)*rate,0);
+      changeOrientation((e.clientY-prev.y)*rate,(e.clientX-prev.x)*rate);
       requestSceneUpdate();
-    } else if(oldPair){
-      const pair=fingerPair();
-      if(oldPair.distance<6||pair.distance<6)return;
-      const twist=oldPair.angle-pair.angle;
-      changeOrientation(0,0,Math.atan2(Math.sin(twist),Math.cos(twist)));
-      changeZoom(pair.distance/oldPair.distance);
+    } else if(oldDistance>=6){
+      const distance=fingerDistance();
+      if(distance>=6)changeZoom(distance/oldDistance);
     }
   });
   function release(e,allowTap){
@@ -2305,7 +2272,7 @@
     if(!e.ctrlKey && (e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)*1.2)){
       const unit=e.deltaMode===1?16:e.deltaMode===2?W:1;
       const side=(e.deltaX || e.deltaY)*unit;
-      changeOrientation(0,clamp(side,-120,120)*dragRate(),0);
+      changeOrientation(0,clamp(side,-120,120)*dragRate());
       requestSceneUpdate();return;
     }
     const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?H:1);
@@ -2326,23 +2293,37 @@
     if(palm<.045){cameraHand=null;return '请将手靠近摄像头';}
     const gap=distance(4,8)/palm;
     const fresh=!cameraHand || now-cameraHand.time>350 || now<=cameraHand.time;
-    if(fresh)cameraHand={pose:'rest',candidate:'rest',since:now,time:now};
+    if(fresh)cameraHand={pose:'rest',candidate:'rest',since:now,time:now,held:false};
     const hand=cameraHand;
-    let extended=0;
-    for(const base of [5,9,13,17]){
+    let fingerMask=0,extended=0,folded=0;
+    for(let finger=0;finger<4;finger++){
+      const base=5+4*finger;
       const tip=base+3,joint=base+1;
       if(distance(base,tip)>.8*(distance(base,joint)+distance(joint,tip)) &&
-        distance(0,tip)>distance(0,joint)+palm*.12)extended++;
+        distance(0,tip)>distance(0,joint)+palm*.12){
+        extended++;fingerMask|=1<<finger;
+      }else if(distance(0,tip)<distance(0,joint)+.08*palm && distance(base,tip)<.72*palm)folded++;
     }
     const pinched=gap<(hand.pose==='pinch'?.46:.30) && distance(0,8)>.65*palm;
-    const pose=pinched?'pinch':extended>=(hand.pose==='open'?2:3)?'open':'rest';
-    const status=pose==='open'?'张掌 · 移动手掌旋转':pose==='pinch'?'捏合 · 上移放大，下移缩小':'张开手掌或捏合拇指与食指';
+    const fist=folded===4 && distance(0,4)<1.35*palm;
+    const victory=fingerMask===3 && folded===2 && distance(8,12)>.32*palm && !pinched;
+    const pose=fist?'fist':victory?'victory':pinched?'pinch':extended>=(hand.pose==='open'?2:3)?'open':'rest';
+    const dt=now-hand.time;hand.time=now;
+    if(pose!==hand.candidate){hand.candidate=pose;hand.since=now;hand.held=false;}
+    if(pose==='fist' || pose==='victory'){
+      hand.pose=pose;
+      const scatter=pose==='fist';
+      if(!hand.held && now-hand.since>=850){
+        hand.held=true;setGalaxyForm(scatter);
+      }
+      return hand.held?(scatter?'星河形态 · 比 V 可组装':'圣诞树形态 · 握拳可分解'):
+        (scatter?'握拳 · 保持片刻以分解':'V 字 · 保持片刻以组装');
+    }
+    const status=pose==='open'?'张掌 · 移动手掌旋转':pose==='pinch'?'捏合 · 上移放大，下移缩小':'请张掌、捏合、握拳或比 V';
     // Use the palm rather than the fingertips so curling a finger never rotates the tree.
     const x=1-(points[0].x+points[5].x+points[9].x+points[13].x+points[17].x)/5;
     const y=pose==='pinch'?(points[4].y+points[8].y)/2:
       (points[0].y+points[5].y+points[9].y+points[13].y+points[17].y)/5;
-    const dt=now-hand.time;hand.time=now;
-    if(pose!==hand.candidate){hand.candidate=pose;hand.since=now;}
     if(pose==='rest' || pose!==hand.pose || fresh || Math.hypot(x-hand.x,y-hand.y)>.24){
       if(pose==='rest' || now-hand.since>=90)hand.pose=pose;
       hand.x=hand.anchorX=x;hand.y=hand.anchorY=y;
@@ -2356,16 +2337,15 @@
     if(!(pose==='pinch'?ay:ax || ay))return status;
     if(ax)hand.anchorX=hand.x;
     if(ay)hand.anchorY=hand.y;
-    takeShotCamera();
     if(pose==='pinch')changeZoom(Math.exp(-clamp(ay,-.10,.10)*2.8));
     else{
-      changeOrientation(clamp(ay,-.10,.10)*4.2,clamp(ax,-.10,.10)*5.6,0);
+      changeOrientation(clamp(ay,-.10,.10)*4.2,clamp(ax,-.10,.10)*5.6);
       requestSceneUpdate();
     }
     return status;
   }
   canvas.addEventListener('keydown',e=>{
-    const keys={ArrowLeft:[0,-.15,0],ArrowRight:[0,.15,0],ArrowUp:[-.15,0,0],ArrowDown:[.15,0,0],q:[0,0,.15],e:[0,0,-.15]};
+    const keys={ArrowLeft:[0,-.15],ArrowRight:[0,.15],ArrowUp:[-.15,0],ArrowDown:[.15,0]};
     if(!Object.hasOwn(keys,e.key)&&!['Home','+','=','-',' '].includes(e.key))return;e.preventDefault();
     if(e.key===' ')setPaused(!paused);
     else if(e.key==='Home')resetView();
@@ -2559,7 +2539,7 @@
   function startOpeningMusic(){
     const options={capture:true,signal:openingMusic.signal};
     function unlock(event){
-      if(!event.isTrusted || document.hidden || event.target.closest?.('.music-switch, #musicPanel'))return;
+      if(!cinematicComplete || !event.isTrusted || document.hidden || event.target.closest?.('.music-switch, #musicPanel'))return;
       if(event.type==='pointerdown' && (event.pointerType!=='mouse' || event.button!==0))return;
       if(event.type==='pointerup' && event.pointerType==='mouse')return;
       if(event.type==='keydown' && (event.key==='Escape' || event.repeat || event.metaKey || event.altKey || event.ctrlKey))return;
