@@ -199,16 +199,15 @@
   .wish-share { border-top: 1px solid var(--line); padding-top: 17px; margin-top: 14px; }
   .wish-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .wish-share-heading h3 { margin: 0; font: normal 17px/1.4 var(--serif); }
-  .wish-shuffle { color: var(--gold); font-size: 12px; padding: 4px 0 4px 8px; min-height: 32px; background: none; border: 0; }
-  .wish-shuffle:hover { text-decoration: underline; text-underline-offset: 3px; }
+  #wishCopy:disabled { opacity: .5; cursor: default; }
   .wish-paper { border: 1px solid #dbb78052; border-radius: 6px; background: radial-gradient(ellipse at 10% 0%,#edc5880d,transparent 75%),#20171d; }
-  .wish-card-preview { padding: 16px 18px; margin: 7px 0 12px; color: var(--ink); font-family: var(--wish-hand); font-size: 19px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
+  .wish-card-preview { padding: 16px 18px; margin: 7px 0 12px; color: var(--ink); font-family: var(--wish-hand); font-size: 19px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
   .wish-reader { width: min(410px,calc(100% - 32px)); padding: 14px; overflow: auto; }
   .wish-reader-sheet { position: relative; padding: 24px clamp(16px,5vw,32px) 32px; text-align: center; }
   .wish-reader-sheet .sound-close { position: absolute; top: 5px; right: 5px; }
   .wish-reader-star { display: block; margin: 0 auto 13px; width: 25px; height: 25px; background: var(--gold); clip-path: polygon(50% 0,61% 37%,100% 50%,61% 60%,50% 100%,40% 60%,0 50%,40% 37%); }
   .wish-reader-sheet h2 { font: normal 13px/1.5 var(--serif); color: var(--gold); letter-spacing: .19em; margin: 0; }
-  .wish-read-text { margin: 20px 0 0; font-family: var(--wish-hand); font-size: clamp(21px,5.5vw,26px); line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+  .wish-read-text { margin: 20px 0 0; font-family: var(--wish-hand); font-size: clamp(21px,5.5vw,26px); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 720px) {
     .signature { justify-content: center; width: calc(100% - 40px); }
     .wish-edit { min-height: 32px; }
@@ -466,22 +465,21 @@
   <dialog class="signature-dialog wish-dialog" id="wishDialog" aria-labelledby="wishLabel">
     <form id="wishForm">
       <div class="wish-heading">
-        <label id="wishLabel" for="wishInput">写给自己的树</label>
+        <label id="wishLabel" for="wishInput">写给朋友的祝福</label>
         <button class="sound-close" id="wishClose" type="button" aria-label="关闭祝福编辑器">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
       <textarea id="wishInput" name="wish" rows="3" dir="auto" aria-describedby="wishLocalNote wishCount" placeholder="愿你的冬夜，有星光也有温暖。"></textarea>
-      <div class="wish-input-note"><span id="wishLocalNote">输入框里的文字仅保存在本机。</span><span class="wish-length" id="wishCount">0 / 80</span></div>
+      <div class="wish-input-note"><span id="wishLocalNote">写好后，复制链接就能把这段话送给朋友。</span><span class="wish-length" id="wishCount">0 / 80</span></div>
       <button class="wish-save" type="submit">保存到我的树</button>
     </form>
     <section class="wish-share" aria-labelledby="wishShareLabel">
       <div class="wish-share-heading">
         <h3 id="wishShareLabel">朋友将收到</h3>
-        <button class="wish-shuffle" id="wishShuffle" type="button">换一句</button>
       </div>
-      <p id="wishCardPreview" class="wish-paper wish-card-preview" aria-live="polite"></p>
-      <button class="sound-btn primary" id="wishCopy" type="button">复制祝福链接</button>
+      <p id="wishCardPreview" class="wish-paper wish-card-preview" dir="auto"></p>
+      <button class="sound-btn primary" id="wishCopy" type="button" disabled>复制祝福链接</button>
       <p class="signature-message" id="wishFeedback" role="status" hidden></p>
       <input class="wish-link" id="wishLink" type="text" aria-label="祝福分享链接" dir="ltr" readonly hidden>
     </section>
@@ -3196,18 +3194,30 @@
     ['n07','愿你爱的人都在身边，桌上的热茶总有人一起喝。'],
     ['n08','在旧年的最后几页，给你夹一颗星。愿新故事从好消息写起。']
   ]);
-  const cardIds=Array.from(cards.keys());
-  let selectedCard=cardIds[Math.floor(Math.random()*cardIds.length)];
   const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
   function characters(value){
     return segmenter?Array.from(segmenter.segment(value),part=>part.segment):Array.from(value);
   }
   function clean(value){
-    return characters((value||'').replace(/\r\n?/g,'\n').trim()).slice(0,limit).join('');
+    if(!value||!value.trim())return '';
+    return characters(value.replace(/\r\n?/g,'\n')).slice(0,limit).join('');
+  }
+  function encodeGift(value){
+    const bytes=new TextEncoder().encode(value);
+    const binary=Array.from(bytes,byte=>String.fromCharCode(byte)).join('');
+    return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  function decodeGift(token){
+    if(!token||!/^[A-Za-z0-9_-]+$/.test(token))return '';
+    try{
+      const binary=atob(token.replace(/-/g,'+').replace(/_/g,'/'));
+      const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
+      return clean(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));
+    }catch{return '';}
   }
   function sharedWish(){
     const params=new URLSearchParams(location.hash.slice(1));
-    return cards.get(params.get('card'))||clean(params.get('wish'));
+    return decodeGift(params.get('gift'))||cards.get(params.get('card'))||clean(params.get('wish'));
   }
   let localWish='';
   try{localWish=clean(localStorage.getItem(storageKey));}catch{}
@@ -3223,6 +3233,7 @@
   function reveal(){
     renderWish();
     block.hidden=false;
+    if(received)openReceivedWish();
   }
   function announce(message){
     feedback.textContent=message;
@@ -3233,18 +3244,16 @@
     const parts=characters(input.value);
     if(parts.length>limit && !composing)input.value=parts.slice(0,limit).join('');
     count.textContent=(composing?parts.length:Math.min(limit,parts.length))+' / '+limit;
-    announce(parts.length>limit&&!composing?'最多可写 80 个字，已保留前 80 个。':'');
-  }
-  function showCardChoice(){
-    element('wishCardPreview').textContent=cards.get(selectedCard);
+    const draft=clean(input.value);
+    element('wishCardPreview').textContent=draft||'在上方写下祝福，这里会显示朋友收到的星笺。';
+    copy.disabled=!draft||composing;
     linkField.hidden=true;
-    announce('');
-    revision++;
+    linkField.value='';
+    announce(parts.length>limit&&!composing?'最多可写 80 个字，已保留前 80 个。':'');
   }
   function openEditor(){
     if(block.hidden||card.inert||dialog.open)return;
     input.value=localWish;
-    showCardChoice();
     updateDraft();
     dialog.showModal();
     input.focus();
@@ -3253,18 +3262,13 @@
   card.addEventListener('tree:cinematic-complete',reveal,{once:true});
   if(card.hasAttribute('data-cinematic-complete'))reveal();
   edit.addEventListener('click',openEditor);
-  preview.addEventListener('click',()=>{
-    if(!received){openEditor();return;}
+  function openReceivedWish(){
     readText.textContent=received;
-    readDialog.showModal();
-  });
+    if(!readDialog.open)readDialog.showModal();
+  }
+  preview.addEventListener('click',()=>received?openReceivedWish():openEditor());
   element('wishReadClose').addEventListener('click',()=>readDialog.close());
-  element('wishShuffle').addEventListener('click',()=>{
-    const next=1+Math.floor(Math.random()*(cardIds.length-1));
-    selectedCard=cardIds[(cardIds.indexOf(selectedCard)+next)%cardIds.length];
-    showCardChoice();
-  });
-  input.addEventListener('compositionstart',()=>{composing=true;});
+  input.addEventListener('compositionstart',()=>{composing=true;updateDraft();});
   input.addEventListener('compositionend',()=>{composing=false;updateDraft();});
   input.addEventListener('input',updateDraft);
   element('wishClose').addEventListener('click',()=>dialog.close());
@@ -3281,7 +3285,7 @@
     if(received){
       // A saved edit belongs to this browser. Keep the original gift link reusable.
       const address=new URL(location.href),params=new URLSearchParams(address.hash.slice(1));
-      params.delete('wish');params.delete('card');address.hash=params.toString();
+      params.delete('gift');params.delete('wish');params.delete('card');address.hash=params.toString();
       try{history.replaceState(history.state,'',address.href);}catch{location.hash=address.hash;}
       received='';
     }
@@ -3290,8 +3294,10 @@
     else announce('已更新本次展示。当前浏览器无法保存，关闭页面后这段话可能丢失。');
   });
   copy.addEventListener('click',async()=>{
+    const draft=clean(input.value);
+    if(!draft||composing)return;
     const version=revision,url=new URL(publicPage);
-    url.hash=new URLSearchParams({card:selectedCard}).toString();
+    url.hash='gift='+encodeGift(draft);
     try{
       await navigator.clipboard.writeText(url.href);
       if(version===revision&&dialog.open)announce('祝福链接已复制，可以发给朋友了。');
@@ -3302,7 +3308,13 @@
       linkField.focus();linkField.select();
     }
   });
-  window.addEventListener('hashchange',()=>{received=sharedWish();renderWish();});
+  window.addEventListener('hashchange',()=>{
+    received=sharedWish();renderWish();
+    if(received&&!block.hidden){
+      if(dialog.open)dialog.close();
+      openReceivedWish();
+    }else if(readDialog.open)readDialog.close();
+  });
   window.addEventListener('storage',event=>{
     if(event.key!==storageKey&&event.key!==null)return;
     localWish=clean(event.newValue);renderWish();
