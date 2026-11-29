@@ -488,7 +488,9 @@
   for(let i=0;i<250;i++) airborne.push({a:random()*TAU,y:random(),r:range(.92,1.42),s:range(.35,1.15),phase:random()*TAU});
   for(let i=0;i<105;i++) snow.push({x:random(),y:random(),s:range(.45,1.65),v:range(.006,.026),p:random()*TAU});
   for(let i=0;i<330;i++) sky.push({x:random(),y:random(),s:range(.3,1.15),a:range(.08,.5)});
-  const groundDots=Array.from({length:680},()=>({a:random()*TAU,r:range(.08,.54),s:range(.22,.85),o:range(.08,.48)}));
+  const growthRingCount=72, grainsPerRing=6144;
+  const groundParticleCount=growthRingCount*grainsPerRing;
+  let groundPalette=null;
   function buffer(w,h) { const el=document.createElement('canvas'); el.width=Math.max(1,Math.ceil(w)); el.height=Math.max(1,Math.ceil(h)); return el; }
   function halo(c,x,y,rx,ry,rgb,strength) {
     c.save(); c.translate(x,y); c.scale(rx,ry);
@@ -496,14 +498,115 @@
     g.addColorStop(0,'rgba('+rgb+','+strength+')'); g.addColorStop(.48,'rgba('+rgb+','+strength*.45+')'); g.addColorStop(1,'rgba('+rgb+',0)');
     c.fillStyle=g; c.fillRect(-1,-1,2,2); c.restore();
   }
+  // The sky keeps each distant grain in an additive exposure. Only the foreground stars
+  // need individual projection during playback; the nearer veil slides over the far field.
+  const voidParticleCount={deep:230400,veil:129600,stars:sky.length};
+  let voidVeil=null,skyComposite=null,skyX=NaN,skyY=NaN,skyAlpha=NaN;
+  function makeVoidSky(b){
+    const ratio=Math.min(dpr,1.5,Math.sqrt(1650000/(W*H)));
+    const width=Math.max(1,Math.round(W*ratio)),height=Math.max(1,Math.round(H*ratio));
+    const exposure=clamp(width*height/940000,.37,1.45);
+    const hues=theme===palettes.pine?[[161,217,218],[178,185,244],[230,179,173],[255,221,164]]:
+      theme===palettes.frost?[[165,205,242],[182,161,246],[234,172,205],[252,226,193]]:
+      [[137,185,241],[170,139,252],[255,144,184],[255,211,152]];
+    let state=0x7ed12a13;
+    function sample(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;}
+    const profiles=Array.from({length:1024},(_,i)=>{
+      const x=i/1023;
+      return {
+        upper:.398-.216*x-.126*Math.sin(Math.PI*x)-.073*Math.sin(TAU*x+.1)+.085*x*x*x,
+        lower:.716+.202*Math.sin(Math.PI*x)-.095*x-.084*Math.sin(TAU*x+.29),
+        fold:.013*Math.sin(19*x+.8)+.009*Math.sin(38*x+2.1),
+        width:.025+.035*(.5+.5*Math.sin(12*x+.4))+.027*(.5+.5*Math.sin(23*x-1)),
+        knot:.52+.48*(.5+.5*Math.sin(16.7*x+1))*(.5+.5*Math.cos(9.4*x)),
+        glint:.5+.5*Math.sin(x*17-.7)
+      };
+    });
+    // Bilinear deposition gives subpixel grains soft edges at every pixel density.
+    function rasterize(farCount,streamCount,isVeil){
+      const layer=buffer(width,height), c=layer.getContext('2d');
+      const img=c.createImageData(width,height), pixels=img.data;
+      function add(i,hue,power){
+        pixels[i]+=power*hue[0];pixels[i+1]+=power*hue[1];pixels[i+2]+=power*hue[2];pixels[i+3]=255;
+      }
+      for(let i=0;i<farCount+streamCount;i++){
+        const x=sample(), profile=profiles[Math.floor(x*1024)], roll=sample();
+        let y,hue,power;
+        if(i<farCount){
+          y=sample();hue=hues[Math.floor(sample()*4)];
+          power=.012+.085*roll**4;
+        }else{
+          const upper=sample()<.72,center=upper?profile.upper:profile.lower;
+          const lane=sample(),sign=lane<.56?-1:1;
+          const spread=(sample()+sample()+sample()-1.5);
+          const narrow=lane<.21;
+          const ridge=sign*(.012+profile.fold)+(upper?0:-.016);
+          y=center+ridge+spread*profile.width*(narrow?.24:1.9)*(upper?1:1.3);
+          // Wrap only the rare outskirts of a cloud so every generated particle has a pixel.
+          y-=Math.floor(y);
+          hue=hues[narrow?(upper?3:1):sign<0?1:(profile.glint>.4?2:0)];
+          power=(.022+.103*roll**2)*profile.knot*(upper?1:.64)*(narrow?1.55:1);
+        }
+        const px=x*Math.max(0,width-1.001),py=y*Math.max(0,height-1.001);
+        const ix=Math.floor(px),iy=Math.floor(py),fx=px-ix,fy=py-iy,k=4*(iy*width+ix);
+        power*=exposure*(isVeil?1.12:1);
+        add(k,hue,power*(1-fx)*(1-fy));
+        if(ix+1<width)add(k+4,hue,power*fx*(1-fy));
+        if(iy+1<height){
+          add(k+4*width,hue,power*(1-fx)*fy);
+          if(ix+1<width)add(k+4*width+4,hue,power*fx*fy);
+        }
+      }
+      c.putImageData(img,0,0);
+      return layer;
+    }
+    const deep=rasterize(106800,voidParticleCount.deep-106800,false);
+    b.save();b.globalCompositeOperation='lighter';
+    b.drawImage(deep,0,0,W,H);b.restore();
+    voidVeil=rasterize(14200,voidParticleCount.veil-14200,true);
+  }
+  function drawVoidSky(){
+    if(!voidVeil)return;
+    const motion=lowMotion.matches?0:1;
+    const dx=(8*Math.sin(time*.049)+view[2]*6)*motion,dy=(5*Math.cos(time*.043)+view[5]*5)*motion;
+    const alpha=.78+.13*Math.sin(time*.14)*motion;
+    // The distant veil drifts less than a pixel over several frames. Keep one sky plate
+    // until its parallax or brightness visibly changes; near stars still move every frame.
+    if(!skyComposite || Math.abs(dx-skyX)>.5 || Math.abs(dy-skyY)>.5 || Math.abs(alpha-skyAlpha)>.012){
+      if(!skyComposite)skyComposite=buffer(background.width,background.height);
+      const b=skyComposite.getContext('2d');
+      b.setTransform(1,0,0,1,0,0);b.drawImage(background,0,0);
+      b.save();b.setTransform(dpr,0,0,dpr,0,0);b.globalCompositeOperation='lighter';b.globalAlpha=alpha;
+      b.drawImage(voidVeil,-16+dx,-13+dy,W+32,H+26);b.restore();
+      skyX=dx;skyY=dy;skyAlpha=alpha;
+    }
+    ctx.drawImage(skyComposite,0,0,W,H);
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<sky.length;i++){
+      const s=sky[i],depth=s.s*s.s;
+      const x=(s.x*W+W+dx*depth*1.65+time*(.42+depth*.85)*motion)%W;
+      const y=(s.y*H+H+dy*depth*1.3+Math.sin(time*.16+i*2.43)*2.3*depth*motion)%H;
+      const twinkle=.75+.25*Math.sin(time*(.52+s.a)+i)*motion;
+      const r=(mobile?.74:1)*(.36+.91*depth)*twinkle;
+      ctx.globalAlpha=(.19+s.a*1.18)*twinkle;
+      ctx.fillStyle='rgb('+(i%4===0?theme.field:theme.hot)+')';
+      ctx.fillRect(x-r*.6,y-r*.6,r*1.2,r*1.2);
+      if(i%13===0){
+        const glow=r*6.4;ctx.drawImage(glowSprites[i%3?0:2],x-glow,y-glow,2*glow,2*glow);
+        sparkle(x,y,1.1+r*2.15,.73,.12);
+      }
+    }
+    ctx.restore();
+  }
   function makeBackdrop() {
+    skyComposite=null;
     background=buffer(W*dpr,H*dpr);
     const b=background.getContext('2d'); b.scale(dpr,dpr);
     const bg=b.createLinearGradient(0,0,W,H); bg.addColorStop(0,theme.bg); bg.addColorStop(1,theme.edge); b.fillStyle=bg;b.fillRect(0,0,W,H);
     halo(b,W*.67,H*.52,W*.56,H*.78,theme.aura,.42);
     halo(b,W*.16,H*.7,W*.40,H*.48,theme.aura,.13);
     halo(b,cx,base-treeHeight*.38,treeHeight*.46,treeHeight*.53,theme.ground,.10);
-    for(const s of sky) { b.fillStyle='rgba('+theme.light+','+s.a+')'; b.beginPath(); b.arc(s.x*W,s.y*H,s.s,0,TAU); b.fill(); }
+    makeVoidSky(b);
     // A fine paper grain keeps the dark gradients textured even on large displays.
     const grain=buffer(128,128), gc=grain.getContext('2d'), grainImage=gc.createImageData(128,128);
     let n=471;
@@ -512,16 +615,58 @@
       grainImage.data[i]=grainImage.data[i+1]=grainImage.data[i+2]=v; grainImage.data[i+3]=n>>>28>>>1;
     }
     gc.putImageData(grainImage,0,0); b.fillStyle=b.createPattern(grain,'repeat'); b.fillRect(0,0,W,H);
-    groundTexture=buffer(720,720); const g=groundTexture.getContext('2d'); g.translate(360,360);
-    halo(g,0,0,356,356,theme.ground,.20);
-    for(const d of groundDots){
-      const x=630*d.r*Math.cos(d.a), y=630*d.r*Math.sin(d.a);
-      g.fillStyle='rgba('+theme.light+','+d.o+')'; g.fillRect(x,y,d.s*1.5,d.s*2);
+    if(groundPalette!==theme){
+      groundTexture=makeGrowthRings();
+      groundPalette=theme;
+      groundTime=-Infinity;
     }
-    for(let i=0;i<4;i++){
-      g.beginPath();g.arc(0,0,253+i*15,.07+i*.88,4.6+i*.7);
-      g.strokeStyle='rgba('+theme.light+','+(.36-i*.054)+')';g.lineWidth=1.25;g.stroke();
+  }
+  function makeGrowthRings(){
+    // A texture-space deposit is a luminous grain with subpixel coverage. Only the two
+    // finished plates need to be projected as the camera orbits, regardless of their density.
+    const plates=[buffer(1408,1408),buffer(1152,1152)];
+    const images=plates.map(plate=>plate.getContext('2d').createImageData(plate.width,plate.height));
+    const colors=[theme.light,theme.accent,theme.field].map(rgb=>rgb.split(',').map(Number));
+    const warmWood=colors[0].map((v,i)=>Math.round(.46*v+.54*colors[1][i]));
+    let seed=0x67e41c5;
+    const randomGrain=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    function deposit(data,offset,rgb,alpha){
+      const old=data[offset+3],combined=old+alpha*(1-old/255);
+      if(combined<.6)return;
+      const weight=alpha/combined;
+      for(let c=0;c<3;c++)data[offset+c]+=(rgb[c]-data[offset+c])*weight;
+      data[offset+3]=combined;
     }
+    for(let ring=0;ring<growthRingCount;ring++){
+      const plate=ring%4===1?1:0,image=images[plate],width=image.width;
+      const t=(ring+.7)/growthRingCount;
+      const radius=.018+.895*t**1.37+(randomGrain()-.5)*.007;
+      const lobes=ring*.073,emboss=ring%11===0||ring%11===3;
+      const color=plate?colors[2]:(ring%9<4&&!emboss)?warmWood:colors[0];
+      const edgeFade=Math.min(1,(1-radius)*5.4);
+      const bandWidth=.0010+.0025*t;
+      for(let j=0;j<grainsPerRing;j++){
+        const a=TAU*(j+randomGrain())/grainsPerRing;
+        const bend=.024*Math.sin(3*a+lobes)+.013*Math.sin(5*a-lobes*.47)
+          +.006*Math.cos(9*a+lobes*.7)+.007*Math.sin(a+lobes*2);
+        const knot=Math.max(0,Math.cos(2*a+.65-lobes*.22))**12;
+        const arc=.5+.5*Math.cos(a*2+ring*.69);
+        const noise=randomGrain()+randomGrain()+randomGrain()-1.5;
+        const drift=j%8===0?noise*.018:noise*bandWidth;
+        // Two fine ridges split and rejoin where the wood grain curves around a knot.
+        const split=j%3===0?(.0015+.009*knot)*Math.sin(2*a+lobes):0;
+        const r=radius*(1+bend)+drift+split;
+        const px=(1+r*Math.cos(a)+.009*radius*Math.sin(lobes))*width*.5;
+        const py=(1+r*Math.sin(a)+.012*radius*Math.cos(lobes*.63))*width*.5;
+        const ix=Math.floor(px),iy=Math.floor(py),fx=px-ix,fy=py-iy;
+        const ink=(emboss?95:48)*(.28+.72*arc)*(.32+.68*randomGrain())*(.52+.8*t)*edgeFade;
+        const p=4*(iy*width+ix), data=image.data;
+        deposit(data,p,color,ink*(1-fx)*(1-fy));deposit(data,p+4,color,ink*fx*(1-fy));
+        deposit(data,p+4*width,color,ink*(1-fx)*fy);deposit(data,p+4*width+4,color,ink*fx*fy);
+      }
+    }
+    plates.forEach((plate,i)=>plate.getContext('2d').putImageData(images[i],0,0));
+    return plates;
   }
   function makeSprites() {
     const makeGlow = rgb => {
@@ -721,14 +866,40 @@
     out[2]=depth;
     return out;
   }
+  let groundFrame=null,groundTime=-Infinity,groundAngle=0,groundAspect=0;
   function drawGround(){
-    const aspect=Math.abs(view[7]);
-    if(aspect<.01)return;
-    const [x,y,z]=place({x:0,y:-.018,z:0});
-    const k=scale/(1-.18*z)/630;
-    ctx.save();
-    ctx.transform(k*view[0],-k*view[3],k*view[2],-k*view[5],x,y);
-    ctx.drawImage(groundTexture,-360,-360);ctx.restore();
+    const [x,y]=place({x:0,y:-.025,z:0});
+    const radius=Math.max(scale*1.57,W*.90,H*.66);
+    const normalX=view[1],normalY=view[4],length=Math.hypot(normalX,normalY);
+    const aspect=Math.sqrt(.22*.22+(1-.22*.22)*view[7]*view[7]);
+    const roll=length>.0001?Math.atan2(normalX,normalY):0;
+    const facing=length>.0001?Math.atan2(view[2]*normalY-view[5]*normalX,view[0]*normalY-view[3]*normalX):Math.atan2(view[2],view[0]);
+    // Cache a flattened side view of the rings, centred at the origin. Camera position,
+    // roll, zoom and the opening fade still apply on every frame of the main scene.
+    const extent=1.48;
+    if(!groundFrame)groundFrame=buffer(1,1);
+    if(time-groundTime>.095 || time<groundTime || Math.abs(facing-groundAngle)>.05 ||
+       Math.abs(aspect-groundAspect)>.016 || groundTime===-Infinity){
+      const w=Math.min(1920,Math.ceil(radius*2*extent*dpr)),h=Math.max(1,Math.ceil(w*aspect));
+      if(groundFrame.width!==w)groundFrame.width=w;
+      if(groundFrame.height!==h)groundFrame.height=h;
+      const g=groundFrame.getContext('2d');
+      g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,h);
+      g.save();g.translate(w/2,h/2);g.scale(w/(2*extent),h/(2*extent));g.rotate(-facing);
+      halo(g,0,0,.72,.72,theme.ground,.11);
+      g.globalAlpha=.95;g.drawImage(groundTexture[0],-1,-1,2,2);
+      const phase=(time*.051)%1;
+      for(let i=0;i<2;i++){
+        const u=(phase+i*.5)%1,reach=.26+1.22*u;
+        g.globalAlpha=.88*Math.sin(Math.PI*u)**2;
+        g.drawImage(groundTexture[1],-reach,-reach,reach*2,reach*2);
+      }
+      g.restore();groundTime=time;groundAngle=facing;groundAspect=aspect;
+    }
+    ctx.save();ctx.translate(x,y);ctx.rotate(roll);
+    const reach=extent*radius;
+    ctx.drawImage(groundFrame,-reach,-reach*aspect,reach*2,reach*aspect*2);
+    ctx.restore();
   }
   // A coarse front-depth image lets particles and keepsakes pass behind dense boughs.
   const cell=7;
@@ -1581,8 +1752,9 @@
     ctx.restore();
   }
   function renderScene(){
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.globalAlpha=1;ctx.drawImage(background,0,0,W,H);
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.globalAlpha=1;
     updateView();
+    drawVoidSky();
     const halfWidth=.53*Math.abs(view[1])+.44*Math.hypot(view[0],view[2]);
     const fit=mobile?Math.min(treeHeight,(W*.49)/(halfWidth*1.04)):treeHeight;
     scale=fit*zoom;
@@ -1621,7 +1793,9 @@
     ctx.globalAlpha=1;drawPhotos();
   }
   function resize(){
-    W=card.clientWidth; H=card.clientHeight; mobile=W<=720;dpr=Math.min(devicePixelRatio||1,1.75);
+    const width=card.clientWidth,height=card.clientHeight,ratio=Math.min(devicePixelRatio||1,1.75);
+    if(!width || !height || (width===W && height===H && ratio===dpr))return;
+    W=width;H=height;mobile=W<=720;dpr=ratio;
     canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
     cx=W*(mobile?.5:.69);base=H*(mobile?.77:.818);
     treeHeight=mobile?Math.min(H*.465,W*1.06):Math.min(H*.64,W*.58);
