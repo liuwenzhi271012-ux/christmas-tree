@@ -487,8 +487,9 @@
     }
   };
   let theme = palettes.ruby, W = 0, H = 0, dpr = 1, mobile = false;
-  const homeZoom=1.60;
-  let cx = 0, cy = 0, base = 0, treeHeight = 0, scale = 0, time = 0, zoom = homeZoom;
+  const openingZoom=1.60;
+  let cx = 0, cy = 0, base = 0, treeHeight = 0, scale = 0, time = 0, zoom = openingZoom;
+  let restingZoom=1,restingCentreY=0,framingBlend=0,pullback=null;
   let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame = 0, lastTime = 0, background, baubleSprites, glowSprites, groundTexture;
   const foliage = [], ornaments = [], twinkles = [], airborne = [], snow = [], sky = [];
@@ -755,7 +756,7 @@
     const elevation=-.17*(1-approach)+.045*Math.sin(Math.PI*t)**2;
     cameraPitch=clamp(homePitch+elevation,-pitchLimit,pitchLimit);
     cameraYaw=homeYaw+yaw;
-    zoom=homeZoom*(1-.12*Math.sin(Math.PI*approach)**2);
+    zoom=openingZoom*(1-.12*Math.sin(Math.PI*approach)**2);
   }
   function beginOpening(){
     const origins=new Float32Array(foliage.length*4);
@@ -834,6 +835,15 @@
   function endBullet(){
     bullet=null;fracture=null;
     introHud.hidden=true;card.classList.remove('in-bullet-time');
+    pullback={elapsed:0,from:zoom};
+    updatePullback(0);
+  }
+  function updatePullback(dt){
+    pullback.elapsed+=dt;
+    const t=lowMotion.matches?1:clamp(pullback.elapsed/1.8,0,1);
+    framingBlend=t*t*t*(10+t*(6*t-15));
+    zoom=pullback.from+(restingZoom-pullback.from)*framingBlend;
+    if(t===1)pullback=null;
   }
   function updateBullet(now,dt){
     const t=clamp((now-bullet.start)/(1000*bulletSeconds),0,1);
@@ -1777,8 +1787,9 @@
     const fit=mobile?Math.min(treeHeight,(W*.49)/(halfWidth*1.04)):treeHeight;
     scale=fit*zoom;
     // Frame the desktop close-up from the crown. Zooming back out brings the rings into view.
-    cy=base-treeHeight*pivotY;
-    if(!mobile)cy=Math.max(cy,Math.min(H*.11,90)+.56*scale);
+    const openingCentre=base-treeHeight*pivotY;
+    const closeCentre=mobile?openingCentre:Math.max(openingCentre,Math.min(H*.11,90)+.56*scale);
+    cy=closeCentre+(restingCentreY-closeCentre)*framingBlend;
     const now=performance.now()/1000;
     if(ribbonActive && (fracture || opening.active))ribbonFrame=now;
     else advanceRibbonLight(now);
@@ -1820,6 +1831,19 @@
     canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
     cx=W*(mobile?.5:.69);base=H*(mobile?.77:.818);
     treeHeight=mobile?Math.min(H*.465,W*1.06):Math.min(H*.64,W*.58);
+    // Solve the perspective projection from the tip of the star to the centre of the rings.
+    // On a phone, use the area between the greeting and the palette for the same composition.
+    const cardTop=card.getBoundingClientRect().top;
+    const top=mobile?document.getElementById('greeting-title').getBoundingClientRect().bottom-cardTop+12:H*.055;
+    const bottom=mobile?document.querySelector('.palette').getBoundingClientRect().top-cardTop-18:H*.910;
+    const projectHeight=y=>(y-pivotY)*Math.cos(homePitch)/(1-.18*(y-pivotY)*Math.sin(homePitch));
+    const crown=projectHeight(starPoints[0].y),root=projectHeight(-.025);
+    const finalScale=Math.min(Math.max(1,bottom-top)/(crown-root),W*(mobile?1.05:.85));
+    const previousRestingZoom=restingZoom;
+    restingCentreY=(top+bottom+finalScale*(crown+root))*.5;
+    restingZoom=finalScale/(mobile?Math.min(treeHeight,W*.49/(.44*1.04)):treeHeight);
+    if(framingBlend===1)zoom=restingZoom*(zoom/previousRestingZoom);
+    else if(pullback)updatePullback(0);
     cy=base-treeHeight*pivotY;
     depthCols=Math.ceil(W/cell);depthRows=Math.ceil(H/cell);
     canopyDepth=new Float32Array(depthCols*depthRows);
@@ -1828,12 +1852,12 @@
   let awaitingFinalPaint=false, cinematicComplete=false;
   function render(){
     renderScene();
-    if(cinematicComplete || awaitingFinalPaint || opening.active || bullet || fracture || document.hidden)return;
+    if(cinematicComplete || awaitingFinalPaint || opening.active || bullet || pullback || fracture || document.hidden)return;
     // Reveal the signature only after the fully restored tree has had a paint opportunity.
     awaitingFinalPaint=true;
     requestAnimationFrame(()=>{
       awaitingFinalPaint=false;
-      if(opening.active || bullet || fracture || document.hidden)return;
+      if(opening.active || bullet || pullback || fracture || document.hidden)return;
       cinematicComplete=true;
       card.inert=false;
       filmStatus.textContent='开场结束，可以操作圣诞树了。';
@@ -1854,6 +1878,9 @@
       } else if(bullet){
         const elapsed=updateBullet(filmElapsed,dt);
         if(!lowMotion.matches)time+=elapsed;
+      } else if(pullback){
+        if(!lowMotion.matches){time+=dt;cameraYaw=(cameraYaw-dt*autoSpin)%TAU;}
+        updatePullback(dt);
       } else if(cinematicComplete){
         const sceneDelta=normalSceneDelta(now,dt);
         time+=sceneDelta;
@@ -2205,12 +2232,12 @@
       if(paused && !document.hidden)render();
     });
   }
-  function resetView(){cameraPitch=homePitch;cameraYaw=homeYaw;zoom=homeZoom;settleMotion();requestSceneUpdate();}
+  function resetView(){cameraPitch=homePitch;cameraYaw=homeYaw;zoom=restingZoom;settleMotion();requestSceneUpdate();}
   document.getElementById('resetView').addEventListener('click',resetView);
   function dragRate(){return Math.PI/Math.max(170,treeHeight*.63);}
   function changeZoom(factor){
     const previous=zoom;
-    zoom=clamp(zoom*factor,.64,homeZoom*(mobile?1.38:1.52));
+    zoom=clamp(zoom*factor,Math.min(.64,restingZoom*.78),openingZoom*(mobile?1.38:1.52));
     zoomImpulse(Math.log(zoom/previous));
     requestSceneUpdate();
   }
