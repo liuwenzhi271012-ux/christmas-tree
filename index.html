@@ -301,7 +301,7 @@
   }
   @media (prefers-reduced-motion: reduce) { *, *::after, *::before { transition-duration: 0s !important; animation-duration: 0s !important; animation-iteration-count: 1 !important; } }
   .intro-hud { display: flex; align-items: center; gap: 10px; color: var(--muted); }
-  .intro-hud[hidden], .card.is-opening footer .hint, .card.in-bullet-time footer .hint { display: none; }
+  .intro-hud[hidden], .card.is-opening footer .hint { display: none; }
   .intro-meter { width: clamp(28px, 4vw, 58px); height: 1px; background: #97745666; }
   .intro-meter i { display: block; height: 1px; background: var(--gold); transform-origin: left; transform: scaleX(0); }
   #card[inert] .actions, #card[inert] .view-actions, #card[inert] .palette { opacity: .48; }
@@ -334,7 +334,7 @@
 </style>
 </head>
 <body>
-<p class="sr" id="filmStatus" role="status">正在点亮圣诞树，两段开场动画结束后可操作。</p>
+<p class="sr" id="filmStatus" role="status">星尘正在汇成银河，随后银河将凝成圣诞树。</p>
 <main class="card is-opening" id="card" inert>
   <canvas id="scene" aria-label="立体流光圣诞树。拖动或用方向键旋转，左右可环绕一周，上下各限 15 度。双指或加减号缩放，Home 键回正。" tabindex="0" role="img"></canvas>
   <input id="photoInput" class="sr" type="file" accept="image/*" multiple aria-label="选择要挂到圣诞树上的照片" tabindex="-1">
@@ -496,7 +496,7 @@
   </dialog>
   <footer>
     <div class="intro-hud" id="treeIntro">
-      <span role="status">点亮圣诞树 · 1/2</span><span class="intro-meter" aria-hidden="true"><i></i></span>
+      <span role="status">星尘汇成银河 · 1/2</span><span class="intro-meter" aria-hidden="true"><i></i></span>
     </div>
     <div class="hint">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" aria-hidden="true"><rect x="5.8" y="2.5" width="12.4" height="19" rx="6.2"/><path d="M12 6v4"/></svg>
@@ -922,41 +922,40 @@
   const pivotY=.50, view=new Float64Array(9);
   const homePitch=.135, homeYaw=-.36, pitchLimit=Math.PI/12;
   let cameraPitch=homePitch, cameraYaw=homeYaw;
-  const autoSpin=.19, shotSeconds=4.65;
+  const autoSpin=.19, gatherSeconds=5.4, assemblySeconds=4.5;
   const introHud=document.getElementById('treeIntro'), introMeter=introHud.querySelector('i');
   const opening={active:false,progress:1,origins:null};
-  const bulletSeconds=4.35;
-  let bullet=null, fracture=null,filmElapsed=0;
+  let assembly=false,fracture=null,filmElapsed=0;
   const filmStatus=document.getElementById('filmStatus');
   function fadeBetween(from,to,value){
     const t=clamp((value-from)/(to-from),0,1);
     return t*t*(3-2*t);
   }
-  function applyShotCamera(t){
-    if(lowMotion.matches)t=1;
-    const approach=fadeBetween(.17,1,t);
-    // The orbit's final angular velocity matches the continuous rotation of the live scene.
-    const yaw=.61*(1-fadeBetween(0,1,t))+autoSpin*shotSeconds*t*t*(1-t);
-    const elevation=-.17*(1-approach)+.045*Math.sin(Math.PI*t)**2;
-    cameraPitch=clamp(homePitch+elevation,-pitchLimit,pitchLimit);
-    cameraYaw=homeYaw+yaw;
-    zoom=openingZoom*(1-.12*Math.sin(Math.PI*approach)**2);
+  function applyIntroCamera(seconds){
+    if(lowMotion.matches){
+      cameraYaw=homeYaw;cameraPitch=homePitch;zoom=openingZoom;
+      return;
+    }
+    const end=gatherSeconds+assemblySeconds;
+    // Cross the arms while the dust slows, then turn along the last stream into the crown.
+    // Both shots sample this continuous camera path, including the frame at their boundary.
+    const orbit=fadeBetween(.18,gatherSeconds+.95,seconds);
+    const follow=fadeBetween(gatherSeconds-.35,end-.32,seconds);
+    const coast=autoSpin*(end-seconds)*fadeBetween(end-1.35,end,seconds);
+    cameraYaw=homeYaw-2.84+2.00*orbit+.84*follow+coast;
+    const rise=fadeBetween(.28,gatherSeconds-.50,seconds);
+    cameraPitch=homePitch-.095*(1-rise)+.105*rise*(1-follow);
+    const wide=fadeBetween(0,1.8,seconds)*(1-fadeBetween(2.2,4.6,seconds));
+    const pass=fadeBetween(2.6,5.55,seconds)*(1-fadeBetween(5.65,end,seconds));
+    zoom=openingZoom*(1-.12*wide+(mobile?.035:.085)*pass);
   }
   function beginOpening(){
-    const origins=new Float32Array(foliage.length*4);
-    for(let i=0;i<foliage.length;i++){
-      const p=foliage[i], k=i*4, ribbon=i%5;
-      const band=random(), phase=TAU*(ribbon/5+band*.82)+(random()-.5)*.18;
-      const radius=.39+.63*band+random()*.17;
-      origins[k]=lowMotion.matches?p.x:Math.cos(phase)*radius;
-      origins[k+1]=lowMotion.matches?p.y:.18+band*.62+Math.sin(phase)*.16+(random()-.5)*.15;
-      origins[k+2]=lowMotion.matches?p.z:Math.sin(phase)*radius;
-      origins[k+3]=.33*p.y+random()*.16;
-    }
-    opening.origins=origins;
+    fracture=makeFracture();
+    fracture.mix=1;fracture.spread=1;fracture.angle=0;
+    opening.origins=makeGatherOrigins();
     opening.progress=0;opening.active=true;
     card.classList.add('is-opening');introHud.hidden=false;
-    applyShotCamera(0);
+    applyIntroCamera(0);
   }
   // Three winding arms share a warped disk; the outer, broken arcs sit on inclined planes.
   function galaxyPoint(arm,u,out){
@@ -986,6 +985,18 @@
     const tracks=Array.from({length:6},(_,arm)=>Array.from({length:61},(_,j)=>galaxyPoint(arm,j/60,{})));
     return {targets,tracks,mix:0,spread:0,angle:0,home:1,compact:0,disk:0,cos:1,sin:0,returnFrom:0,returnTime:0};
   }
+  function makeGatherOrigins(){
+    const origins=new Float32Array(foliage.length*4);
+    for(let i=0;i<foliage.length;i++){
+      const k=i*4,azimuth=random()*TAU,height=random()*2-1;
+      const radius=.32+1.12*Math.cbrt(random()),ring=radius*Math.sqrt(1-height*height);
+      origins[k]=ring*Math.cos(azimuth);
+      origins[k+1]=radius*height*.69;
+      origins[k+2]=ring*Math.sin(azimuth);
+      origins[k+3]=.22*random();
+    }
+    return origins;
+  }
   let gestureForm=null;
   function setGalaxyForm(scattered){
     if(!cinematicComplete || document.hidden || placementActive() || !photoViewer.hidden)return;
@@ -1008,58 +1019,42 @@
     fracture.angle=1.4*(1-fracture.spread)+.28*Math.sin(Math.PI*p);
     if(!p && !target){fracture=null;gestureForm=null;}
   }
-  function startBullet(now){
-    fracture=makeFracture();
-    bullet={start:now, entryYaw:cameraYaw, entryPitch:cameraPitch, zoom, spin:0, rate:1};
-    introHud.querySelector('[role=status]').textContent='子弹时间 · 2/2';
-    filmStatus.textContent='正在播放第二段子弹时间动画。';
-    introMeter.style.transform='scaleX(0)';
-    introHud.hidden=false;card.classList.add('in-bullet-time');
-  }
-  function endBullet(){
-    bullet=null;fracture=null;
-    introHud.hidden=true;card.classList.remove('in-bullet-time');
-    pullback={elapsed:0,from:zoom};
-    updatePullback(0);
-  }
   function updatePullback(dt){
     pullback.elapsed+=dt;
     const t=lowMotion.matches?1:clamp(pullback.elapsed/1.8,0,1);
     framingBlend=t*t*t*(10+t*(6*t-15));
     zoom=pullback.from+(restingZoom-pullback.from)*framingBlend;
-    if(t===1)pullback=null;
-  }
-  function updateBullet(now,dt){
-    const t=clamp((now-bullet.start)/(1000*bulletSeconds),0,1);
-    const braking=fadeBetween(.035,.25,t), release=fadeBetween(.70,.98,t);
-    const rate=1-braking*(1-release);
-    const sceneDelta=dt*(bullet.rate+rate)*.5;
-    bullet.rate=rate;bullet.spin-=autoSpin*sceneDelta;
-    // The world-space cloud holds one exact pose through the middle of the camera pass.
-    fracture.mix=fadeBetween(.015,.172,t)*(1-fadeBetween(.70,.985,t))*(lowMotion.matches?.085:1);
-    fracture.spread=fadeBetween(.135,.35,t);
-    fracture.angle=(1-fracture.spread)*1.55+(1-fracture.mix)*fracture.spread*.73;
-    // The tree keeps its own slowed spin. The observer travels in real time around it.
-    const arc=t*t*t*(t*(6*t-15)+10);
-    const closePass=Math.sin(Math.PI*t)**2;
-    cameraPitch=bullet.entryPitch+(lowMotion.matches?0:(pitchLimit-bullet.entryPitch)*closePass);
-    cameraYaw=bullet.entryYaw+(lowMotion.matches?0:bullet.spin-2.78*arc);
-    zoom=bullet.zoom*(1+(lowMotion.matches?0:(mobile?.14:.21)*closePass));
-    introMeter.style.transform='scaleX('+t+')';
-    if(t>=1)endBullet();
-    return sceneDelta;
+    if(t===1){
+      pullback=null;introHud.hidden=true;card.classList.remove('is-opening');
+    }
   }
   function normalSceneDelta(now,dt){
     advanceGestureForm(dt);
     return dt;
   }
-  function updateOpening(now){
-    opening.progress=clamp(now/(shotSeconds*1000),0,1);
-    applyShotCamera(opening.progress);
-    introMeter.style.transform='scaleX('+opening.progress+')';
-    if(opening.progress===1){
-      opening.active=false;opening.origins=null;
-      card.classList.remove('is-opening');startBullet(now);
+  function updateFormation(seconds,dt){
+    const end=gatherSeconds+assemblySeconds;
+    applyIntroCamera(Math.min(seconds,end));
+    const brake=fadeBetween(1.65,3.62,seconds)*(1-fadeBetween(gatherSeconds,gatherSeconds+1.4,seconds));
+    if(!lowMotion.matches)time+=dt*(1-.97*brake);
+    if(opening.active){
+      opening.progress=clamp(seconds/gatherSeconds,0,1);
+      introMeter.style.transform='scaleX('+opening.progress+')';
+      if(opening.progress<1)return;
+      opening.active=false;opening.origins=null;assembly=true;
+      introHud.querySelector('[role=status]').textContent='银河凝成圣诞树 · 2/2';
+      filmStatus.textContent='银河正沿着枝干收拢成圣诞树。';
+    }
+    const t=clamp((seconds-gatherSeconds)/assemblySeconds,0,1);
+    const form=fadeBetween(.035,.995,t);
+    fracture.mix=1-form;
+    fracture.angle=lowMotion.matches?0:.43*form;
+    introMeter.style.transform='scaleX('+t+')';
+    if(t===1){
+      assembly=false;fracture=null;
+      introHud.querySelector('[role=status]').textContent='全树入镜';
+      pullback={elapsed:0,from:zoom};
+      updatePullback(0);
     }
   }
   function updateView(){
@@ -1129,6 +1124,8 @@
     const f=fracture, spread=f.spread, reach=mobile?W*.455:Math.min(W-cx-14,W*.262);
     // Reserve a margin even on a tall phone while the lens is close to the outer arc.
     const fit=Math.min(1,reach/Math.max(1,scale*.79));
+    f.fit=fit;
+    f.gather=opening.active?fadeBetween(.03,.80,opening.progress):1;
     f.home=1-f.mix;
     f.compact=f.mix*(1-spread);
     f.disk=f.mix*spread*fit;
@@ -1136,7 +1133,7 @@
   }
   function drawFractureLight(){
     const f=fracture, centre=place({x:0,y:.546,z:0});
-    const heat=f.mix*(.40+.60*(1-f.spread));
+    const heat=f.mix*(.40+.60*(1-f.spread))*f.gather;
     const r=scale*(.035+.10*heat);
     ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=heat;
     ctx.drawImage(glowSprites[0],centre[0]-r,centre[1]-r,r*2,r*2);
@@ -1156,19 +1153,21 @@
           if(joined)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);
           joined=true;
         }
-        ctx.globalAlpha=f.mix*f.spread*.30;ctx.strokeStyle='rgb('+hue+')';ctx.lineWidth=Math.max(.65,scale*.00145);ctx.stroke();
+        ctx.globalAlpha=f.mix*f.spread*f.gather*.30;ctx.strokeStyle='rgb('+hue+')';ctx.lineWidth=Math.max(.65,scale*.00145);ctx.stroke();
       }
     }
     ctx.restore();
   }
   function drawFoliage(){
     const q=[0,0,0], wave=.5+.56*Math.sin(time*.77);
-    const growth=clamp(opening.progress/.62,0,1);
-    const origins=growth<1?opening.origins:null, moving={x:0,y:0,z:0};
-    const twist=lowMotion.matches?0:(1-growth)*1.43, c=Math.cos(twist), s=Math.sin(twist);
+    const moving={x:0,y:0,z:0},previous={x:0,y:0,z:0},tail=[0,0,0];
     driftingLights.length=0;
     const f=fracture?.mix>0?fracture:null;
-    const push=origins||f?0:motionField.push, pull=origins||f?0:motionField.pull;
+    const cinematic=f&&(opening.active||assembly);
+    const origins=opening.active && f?.gather<1?opening.origins:null;
+    const twist=origins&&!lowMotion.matches?(1-f.gather)*.87:0,c=Math.cos(twist),s=Math.sin(twist);
+    const flightStreaks=cinematic&&!lowMotion.matches?new Path2D():null;
+    const push=f?0:motionField.push, pull=f?0:motionField.pull;
     const refract=push+pull>.012, haloHeight=.08+.88*(1-push);
     for(const bucket of fieldDust)bucket.length=0;
     canopyDepth.fill(-2);
@@ -1176,34 +1175,61 @@
     for(let i=0;i<foliage.length;i++){
       const p=foliage[i];
       let particleSize=p.size, glow=0;
-      if(origins){
-        const k=i*4;
-        const settled=fadeBetween(origins[k+3],origins[k+3]+.50,growth), loose=1-settled;
-        // Fine needles emerge from the brighter drifting grains as each branch crystallizes.
-        if(i%7!==0){
-          const emerge=fadeBetween(.19,.91,settled);
-          if(emerge<.045)continue;
-          particleSize*=emerge;
-        } else {particleSize*=1+loose*.43;glow=Math.round(loose*2);}
-        const x0=origins[k], z0=origins[k+2];
-        moving.x=p.x*settled+(x0*c-z0*s)*loose;
-        moving.y=p.y*settled+origins[k+1]*loose;
-        moving.z=p.z*settled+(x0*s+z0*c)*loose;
-        place(moving,q);
-        if(i%427===0 && loose>.02){
-          const intensity=loose*(.73+.27*Math.sin(time*2.4+i));
-          driftingLights.push(q[0],q[1],intensity);
-        }
-      } else if(f){
+      if(f){
         const k=i*4, tx=f.targets[k], ty=f.targets[k+1], tz=f.targets[k+2];
-        const compact=f.compact, home=f.home, disk=f.disk;
-        moving.x=p.x*home+(p.x*.13+tx*.036)*compact+(tx*f.cos-tz*f.sin)*disk;
-        moving.y=.546+(p.y-.546)*(home+.103*compact)+ty*(.045*compact+disk);
-        moving.z=p.z*home+(p.z*.13+tz*.036)*compact+(tx*f.sin+tz*f.cos)*disk;
+        const gx=tx*f.cos-tz*f.sin,gz=tx*f.sin+tz*f.cos;
+        let dustSize=1,galaxy=f.mix;
+        if(cinematic){
+          const x=gx*f.fit,y=.546+ty*f.fit,z=gz*f.fit;
+          if(origins){
+            // Different depths enter the disk at different beats. Their initial velocities
+            // turn tangential as the spherical field flattens into six individual arms.
+            const settled=fadeBetween(origins[k+3],origins[k+3]+.76,f.gather);
+            const loose=1-settled,bend=settled*loose;
+            dustSize=i%8===0?1+.3*loose:settled;
+            if(dustSize<.12)continue;
+            const sx=(origins[k]*c-origins[k+2]*s)*f.fit,sz=(origins[k]*s+origins[k+2]*c)*f.fit;
+            const sy=.546+origins[k+1]*f.fit;
+            const travel=lowMotion.matches?loose*.23:loose;
+            moving.x=x+(sx-x)*travel-z*bend*.95;
+            moving.y=y+(sy-y)*travel;
+            moving.z=z+(sz-z)*travel+x*bend*.95;
+            if(flightStreaks && i%104===0 && bend>.025){
+              previous.x=moving.x+(sx-x)*bend*.25;
+              previous.y=moving.y+(sy-y)*bend*.25;
+              previous.z=moving.z+(sz-z)*bend*.25;
+              place(previous,tail);place(moving,q);
+              flightStreaks.moveTo(tail[0],tail[1]);flightStreaks.lineTo(q[0],q[1]);
+            }
+          }else{
+            // Low branches arrive first. Each trajectory leaves its arm along a tangent
+            // before settling at the exact 3D location of its own needle.
+            const delay=.34*p.y+.065*f.targets[k+3]/5;
+            const landed=fadeBetween(delay,delay+.595,f.home);
+            const swing=landed*(1-landed)*(lowMotion.matches?.25:1);
+            galaxy=1-landed;
+            moving.x=x+(p.x-x)*landed-z*swing*1.46;
+            moving.y=y+(p.y-y)*landed+swing*(.14+.18*p.y);
+            moving.z=z+(p.z-z)*landed+x*swing*1.46;
+            if(flightStreaks && i%104===0 && swing>.035){
+              const velocity=.19*swing;
+              previous.x=moving.x-(p.x-x-z*(1-2*landed)*1.46)*velocity;
+              previous.y=moving.y-(p.y-y+(1-2*landed)*(.14+.18*p.y))*velocity;
+              previous.z=moving.z-(p.z-z+x*(1-2*landed)*1.46)*velocity;
+              place(previous,tail);place(moving,q);
+              flightStreaks.moveTo(tail[0],tail[1]);flightStreaks.lineTo(q[0],q[1]);
+            }
+          }
+        }else{
+          const compact=f.compact, home=f.home, disk=f.disk;
+          moving.x=p.x*home+(p.x*.13+tx*.036)*compact+gx*disk;
+          moving.y=.546+(p.y-.546)*(home+.103*compact)+ty*(.045*compact+disk);
+          moving.z=p.z*home+(p.z*.13+tz*.036)*compact+gz*disk;
+        }
         place(moving,q);
-        glow=Math.round(f.mix*(p.tone>2?1.1:0.6));
-        particleSize*=1-.21*f.mix*f.spread;
-        if(i%397===0)driftingLights.push(q[0],q[1],f.mix*(.42+.42*f.spread));
+        glow=Math.round(galaxy*(p.tone>2?1.1:0.6));
+        particleSize*=dustSize*(1-.21*galaxy*f.spread);
+        if(i%397===0 && galaxy>.01)driftingLights.push(q[0],q[1],dustSize*galaxy*(.42+.42*f.spread));
         if(i%4===0){
           const arm=f.targets[k+3], color=arm>=3?2:arm===1?1:0;
           fieldDust[color].push(q[0],q[1],Math.max(.48,particleSize*scale*1.18));
@@ -1223,7 +1249,7 @@
       const pulse=Math.abs(p.y-wave)<.035 && p.tone>=3;
       const light=clamp(p.tone+(radial<-.12?-2:0)+(pulse?1:0)+glow,0,6);
       const bucket=needleBuckets[light+(radial>.08?7:0)], k=scale/(1-q[2]*.18);
-      bucket.push(q[0],q[1],Math.max(origins ? .14 : .48,particleSize*k*(pulse?1.4:1.12)));
+      bucket.push(q[0],q[1],Math.max(.48,particleSize*k*(pulse?1.4:1.12)));
       const ix=Math.floor(q[0]/cell), iy=Math.floor(q[1]/cell);
       if(ix>=0 && ix<depthCols && iy>=0 && iy<depthRows){
         const index=iy*depthCols+ix;
@@ -1246,6 +1272,11 @@
         ctx.fill();
       }
       ctx.globalAlpha=1;drawFractureLight();
+    }
+    if(flightStreaks){
+      ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.32;
+      ctx.strokeStyle='rgb('+theme.light+')';ctx.lineWidth=Math.max(.65,scale*.0009);
+      ctx.stroke(flightStreaks);ctx.restore();
     }
     for(let i=0;i<driftingLights.length;i+=3){
       const x=driftingLights[i], y=driftingLights[i+1], power=driftingLights[i+2];
@@ -2039,30 +2070,22 @@
     }
     if(fracture?.mix>0){
       prepareFracture();
+      const home=fracture.home, forming=Boolean(opening.active||assembly);
       const opacity=1-fadeBetween(0,.52,fracture.mix);
-      ctx.globalAlpha=opacity;if(opacity)drawGround();
+      const ground=forming?fadeBetween(.15,.72,home):opacity;
+      const lights=forming?fadeBetween(.58,.97,home):opacity;
+      const crown=forming?fadeBetween(.84,1,home):opacity;
+      ctx.globalAlpha=ground;if(ground)drawGround();
       ctx.globalAlpha=1;drawFoliage();
-      ctx.globalAlpha=opacity;
-      if(opacity){drawGarland();drawDecorations();drawOrbits();}
-      ctx.globalAlpha=1;drawAtmosphere();
-      ctx.globalAlpha=opacity;if(opacity){drawTopper();drawPhotos();}
-      if(opacity<.42)photoHits.length=0;
+      ctx.globalAlpha=lights;
+      if(lights){drawGarland();drawDecorations();drawOrbits();}
+      ctx.globalAlpha=forming?ground:1;if(ctx.globalAlpha)drawAtmosphere();
+      ctx.globalAlpha=crown;if(crown){drawTopper();drawPhotos();}
+      if(crown<.42)photoHits.length=0;
       ctx.globalAlpha=1;return;
     }
-    if(!opening.active){
-      drawGround();drawFoliage();drawGarland();drawDecorations();drawOrbits();drawRibbonReplies();
-      drawAtmosphere();drawGestureField();drawTopper();drawPhotos();
-      return;
-    }
-    const t=opening.progress;
-    ctx.globalAlpha=fadeBetween(.1,.55,t);drawGround();
-    drawFoliage();
-    ctx.globalAlpha=fadeBetween(.27,.63,t);if(ctx.globalAlpha)drawGarland();
-    ctx.globalAlpha=fadeBetween(.31,.67,t);if(ctx.globalAlpha)drawDecorations();
-    ctx.globalAlpha=fadeBetween(.4,.78,t);if(ctx.globalAlpha)drawOrbits();
-    ctx.globalAlpha=1;drawAtmosphere();
-    ctx.globalAlpha=fadeBetween(.48,.71,t);if(ctx.globalAlpha)drawTopper();
-    ctx.globalAlpha=1;drawPhotos();
+    drawGround();drawFoliage();drawGarland();drawDecorations();drawOrbits();drawRibbonReplies();
+    drawAtmosphere();drawGestureField();drawTopper();drawPhotos();
   }
   function resize(){
     const width=card.clientWidth,height=card.clientHeight,ratio=Math.min(devicePixelRatio||1,1.75);
@@ -2092,12 +2115,12 @@
   let awaitingFinalPaint=false, cinematicComplete=false;
   function render(){
     renderScene();
-    if(cinematicComplete || awaitingFinalPaint || opening.active || bullet || pullback || fracture || document.hidden)return;
+    if(cinematicComplete || awaitingFinalPaint || opening.active || assembly || pullback || fracture || document.hidden)return;
     // Reveal the signature only after the fully restored tree has had a paint opportunity.
     awaitingFinalPaint=true;
     requestAnimationFrame(()=>{
       awaitingFinalPaint=false;
-      if(opening.active || bullet || pullback || fracture || document.hidden)return;
+      if(opening.active || assembly || pullback || fracture || document.hidden)return;
       cinematicComplete=true;
       card.inert=false;
       filmStatus.textContent='开场结束，可以操作圣诞树了。';
@@ -2112,12 +2135,8 @@
       const dt=lastTime?Math.min(.085,(now-lastTime)/1000):0;lastTime=now;
       const busy=placementActive() || !photoViewer.hidden;
       if(!cinematicComplete)filmElapsed+=dt*1000;
-      if(opening.active){
-        if(!lowMotion.matches)time+=dt;
-        updateOpening(filmElapsed);
-      } else if(bullet){
-        const elapsed=updateBullet(filmElapsed,dt);
-        if(!lowMotion.matches)time+=elapsed;
+      if(opening.active || assembly){
+        updateFormation(filmElapsed/1000,dt);
       } else if(pullback){
         if(!lowMotion.matches){time+=dt;cameraYaw=(cameraYaw-dt*autoSpin)%TAU;}
         updatePullback(dt);
