@@ -157,6 +157,36 @@
   @media (min-width: 721px) and (max-height: 500px) {
     .signature { top: calc(100% + 3px); } .signature-trigger { min-height: 27px; }
   }
+  .signature { display: flex; align-items: center; gap: 13px; width: min(34vw,440px); }
+  .signature-trigger { min-width: 0; }
+  .wish-block { display: flex; align-items: center; min-width: 0; flex-shrink: 0; }
+  .wish-block[hidden], .wish-block [hidden], .wish-dialog [hidden] { display: none; }
+  .wish-edit { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0; color: var(--muted); background: none; border: 0; font-size: 12px; letter-spacing: .1em; white-space: nowrap; }
+  .wish-edit::before { content: ""; width: 1px; height: 12px; margin-right: 5px; background: var(--line); }
+  .wish-edit svg { width: 16px; height: 16px; color: var(--gold); }
+  .wish-edit:hover, .wish-text:hover { color: var(--gold); }
+  .wish-text { position: absolute; top: 100%; left: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 100%; margin: 3px 0 0; padding: 0; overflow: hidden; text-align: start; background: none; border: 0; font: 16px/1.6 var(--serif); letter-spacing: .04em; white-space: pre-line; overflow-wrap: anywhere; text-shadow: 0 1px 8px #170c12; }
+  .wish-block:not([hidden]) { animation: wish-appear 1.1s .18s ease-out both; }
+  @keyframes wish-appear { from { opacity: 0; } to { opacity: 1; } }
+  .wish-dialog { width: min(390px,calc(100% - 32px)); }
+  .wish-dialog .wish-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+  .wish-heading label { margin: 0; }
+  .wish-dialog textarea { display: block; width: 100%; padding: 12px; resize: vertical; min-height: 85px; max-height: 35dvh; border: 1px solid var(--line); border-radius: 7px; background: #171016; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; }
+  .wish-dialog textarea:focus-visible { outline: 1px solid var(--gold); }
+  .wish-length { display: block; text-align: right; margin-top: 5px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wish-dialog .signature-buttons { justify-content: space-between; margin-top: 12px; }
+  .wish-dialog .wish-link { margin-top: 8px; font-size: 13px; }
+  @media (max-width: 720px) {
+    .signature { justify-content: center; width: calc(100% - 40px); }
+    .wish-edit { min-height: 32px; }
+    .wish-text { width: 100%; margin: 0; text-align: center; font-size: 14px; -webkit-line-clamp: 1; }
+  }
+  @media (max-width: 720px) and (max-height: 825px), (min-width: 721px) and (max-height: 720px), (min-aspect-ratio: 2/1) and (max-height: 880px) {
+    .signature:has(.wish-text:not([hidden])) .signature-trigger { max-width: 40%; }
+    .wish-block { flex-shrink: 1; gap: 7px; }
+    .wish-edit { min-height: 29px; }
+    .wish-text { position: static; display: block; width: auto; margin: 0; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+  }
   footer { bottom: 0; height: clamp(62px, 9vh, 90px); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; letter-spacing: .07em; }
   .hint { display: flex; gap: 10px; align-items: center; }
   .hint svg { width: 17px; height: 17px; color: var(--gold); }
@@ -379,6 +409,13 @@
         <span class="signature-ink" id="signatureInk" dir="auto">添加署名</span>
         <svg class="signature-pen" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="m3 10-.7 3.6 3.6-.8L13 5.6 10.4 3zM9.5 4l2.6 2.6"/></svg>
       </button>
+      <div class="wish-block" id="wishBlock" hidden>
+        <button class="wish-edit" id="wishEdit" type="button" aria-haspopup="dialog" aria-controls="wishDialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>
+          <span id="wishEditLabel">写祝福</span>
+        </button>
+        <button class="wish-text" id="wishText" type="button" aria-haspopup="dialog" aria-controls="wishDialog" title="查看完整祝福" dir="auto" hidden></button>
+      </div>
     </div>
   </section>
   <dialog class="signature-dialog" id="signatureDialog" aria-labelledby="signatureLabel">
@@ -391,6 +428,24 @@
         <button type="button" class="sound-btn signature-cancel" id="signatureCancel">取消</button>
         <button type="submit" class="sound-btn primary">保存</button>
       </div>
+    </form>
+  </dialog>
+  <dialog class="signature-dialog wish-dialog" id="wishDialog" aria-labelledby="wishLabel">
+    <form id="wishForm">
+      <div class="wish-heading">
+        <label id="wishLabel" for="wishInput">写一份圣诞祝福</label>
+        <button class="sound-close" id="wishClose" type="button" aria-label="关闭祝福编辑器">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <textarea id="wishInput" name="wish" rows="3" dir="auto" aria-describedby="wishCount" placeholder="愿你的冬夜，有星光也有温暖。"></textarea>
+      <span class="wish-length" id="wishCount">0 / 80</span>
+      <div class="signature-buttons">
+        <button class="sound-btn" id="wishCopy" type="button">复制祝福链接</button>
+        <button class="sound-btn primary" type="submit">保存祝福</button>
+      </div>
+      <p class="signature-message" id="wishFeedback" role="status" hidden></p>
+      <input class="wish-link" id="wishLink" type="text" aria-label="祝福分享链接" dir="ltr" readonly hidden>
     </form>
   </dialog>
   <footer>
@@ -547,10 +602,92 @@
     g.addColorStop(0,'rgba('+rgb+','+strength+')'); g.addColorStop(.48,'rgba('+rgb+','+strength*.45+')'); g.addColorStop(1,'rgba('+rgb+',0)');
     c.fillStyle=g; c.fillRect(-1,-1,2,2); c.restore();
   }
-  // The sky keeps each distant grain in an additive exposure. Only the foreground stars
-  // need individual projection during playback; the nearer veil slides over the far field.
+  // Cache the diffuse dust in two layers. Brighter grains flow through the upper cloud.
   const voidParticleCount={deep:230400,veil:129600,stars:sky.length};
   let voidVeil=null,skyComposite=null,skyX=NaN,skyY=NaN,skyAlpha=NaN;
+  // The upper cloud and all its drifting grains follow the same contour, traced in screen fractions.
+  const milkyWayKnots=[[0,.358],[.06,.318],[.115,.273],[.17,.233],[.23,.20],[.28,.172],
+    [.312,.142],[.347,.134],[.389,.139],[.423,.155],[.472,.163],[.525,.185],[.558,.194],
+    [.606,.214],[.637,.214],[.667,.207],[.715,.231],[.75,.245],[.802,.252],
+    [.83,.253],[.87,.269],[.901,.273],[.941,.263],[.966,.251],[1,.229]];
+  const milkyWaySpine=Float32Array.from({length:1537},(_,i)=>{
+    const x=i/1536;
+    let j=1;while(j<milkyWayKnots.length-1 && milkyWayKnots[j][0]<x)j++;
+    const a=milkyWayKnots[j-1],b=milkyWayKnots[j],left=milkyWayKnots[Math.max(0,j-2)],right=milkyWayKnots[Math.min(j+1,milkyWayKnots.length-1)];
+    const width=b[0]-a[0],t=(x-a[0])/width,s=1-t;
+    const m0=(b[1]-left[1])/(b[0]-left[0]),m1=(right[1]-a[1])/(right[0]-a[0]);
+    return (1+2*t)*s*s*a[1]+t*s*s*width*m0+t*t*(3-2*t)*b[1]-t*t*s*width*m1;
+  });
+  function milkyWayY(u){
+    const x=clamp(u,0,1)*1536,i=Math.min(1535,Math.floor(x));
+    return milkyWaySpine[i]+(milkyWaySpine[i+1]-milkyWaySpine[i])*(x-i);
+  }
+  const currentColors={ruby:['#e7b482','#c493b6','#b1b8e7'],pine:['#e5ce98','#a4cfbb','#9ebdd2'],frost:['#ead5d1','#c6a9e3','#a7d3ed']};
+  const currentWisps=new Map();
+  function makeCurrentWisp(color,phase){
+    const tile=buffer(160,64),ink=tile.getContext('2d');
+    let seed=17417+phase;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    ink.fillStyle=color;
+    for(let i=0;i<960;i++){
+      const u=(random()+random()+random())/3, spread=Math.sin(Math.PI*u);
+      const ridge=30+7*Math.sin(u*10+phase)+5*Math.cos(u*14);
+      const y=ridge+(random()+random()-1)*spread*19;
+      ink.globalAlpha=(.15+.55*random())*spread*spread;
+      ink.fillRect(u*158,y,1+random(),.8+random());
+    }
+    return tile;
+  }
+  const currentGrains=(()=>{
+    let seed=0x86283578;
+    const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    // Small packets share a drift speed, so the eye can follow them over the crest.
+    return Array.from({length:36},(_,group)=>{
+      const origin=(group+rand()*.75)/36,rate=.006+rand()*.014,side=rand()-.5,hue=group%3;
+      return Array.from({length:56},(_,n)=>({
+        u:(1+origin+(rand()+rand()-1)*.037)%1,rate,hue,
+        offset:side*.013+(rand()+rand()+rand()-1.5)*.029,
+        wave:rand()*TAU,size:.65+rand()**2*1.1,bright:n%13===0,beacon:n===0
+      }));
+    }).flat();
+  })();
+  function drawMilkyWayCurrent(clock,dx,dy){
+    const colors=currentColors[theme===palettes.pine?'pine':theme===palettes.frost?'frost':'ruby'];
+    if(!currentWisps.has(colors))currentWisps.set(colors,colors.map(makeCurrentWisp));
+    const wisps=currentWisps.get(colors);
+    const dots=colors.map(()=>new Path2D()),brights=colors.map(()=>new Path2D()),tails=colors.map(()=>new Path2D());
+    const unit=clamp(W/1420,.62,1.4);
+    ctx.save();ctx.translate(dx*.22,dy*.22);ctx.lineCap='round';
+    for(const p of currentGrains){
+      const u=(p.u+clock*p.rate)%1, x=u*W;
+      const offset=p.offset+.0036*Math.sin(u*19+p.wave+clock*.19);
+      const y=(milkyWayY(u)+offset)*H;
+      const size=p.size*unit;
+      if(p.bright){
+        const tail=.0038*p.size;
+        tails[p.hue].moveTo(x-W*tail,(milkyWayY(u-tail)+offset)*H);
+        tails[p.hue].lineTo(x,y);
+        brights[p.hue].rect(x,y,size*1.12,size);
+        if(p.beacon){
+          // A fine-grained cloud travels with each packet and bends along the same tangent.
+          const ahead=Math.min(1,u+.005),behind=Math.max(0,u-.005);
+          const angle=Math.atan2((milkyWayY(ahead)-milkyWayY(behind))*H,(ahead-behind)*W);
+          const width=W*(.09+.025*p.size),height=H*(.035+.01*p.size);
+          ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+          ctx.globalAlpha=.54*Math.min(1,20*u,20*(1-u));
+          ctx.drawImage(wisps[p.hue],-width*.53,-height*.5,width,height);ctx.restore();
+          ctx.globalAlpha=.45;const r=size*5;
+          ctx.drawImage(glowSprites[p.hue===2?2:0],x-r,y-r,2*r,2*r);
+        }
+      }else dots[p.hue].rect(x,y,size,size*.92);
+    }
+    for(let i=0;i<colors.length;i++){
+      ctx.fillStyle=ctx.strokeStyle=colors[i];ctx.globalAlpha=.31;ctx.fill(dots[i]);
+      ctx.globalAlpha=.40;ctx.lineWidth=Math.max(.6,.85*unit);ctx.stroke(tails[i]);
+      ctx.globalAlpha=.9;ctx.fill(brights[i]);
+    }
+    ctx.restore();
+  }
   function makeVoidSky(b){
     const ratio=Math.min(dpr,1.5,Math.sqrt(1650000/(W*H)));
     const width=Math.max(1,Math.round(W*ratio)),height=Math.max(1,Math.round(H*ratio));
@@ -563,7 +700,7 @@
     const profiles=Array.from({length:1024},(_,i)=>{
       const x=i/1023;
       return {
-        upper:.398-.216*x-.126*Math.sin(Math.PI*x)-.073*Math.sin(TAU*x+.1)+.085*x*x*x,
+        upper:milkyWayY(x),
         lower:.716+.202*Math.sin(Math.PI*x)-.095*x-.084*Math.sin(TAU*x+.29),
         fold:.013*Math.sin(19*x+.8)+.009*Math.sin(38*x+2.1),
         width:.025+.035*(.5+.5*Math.sin(12*x+.4))+.027*(.5+.5*Math.sin(23*x-1)),
@@ -631,6 +768,7 @@
     }
     ctx.drawImage(skyComposite,0,0,W,H);
     ctx.save();ctx.globalCompositeOperation='lighter';
+    drawMilkyWayCurrent(motion*time,dx,dy);
     for(let i=0;i<sky.length;i++){
       const s=sky[i],depth=s.s*s.s;
       const x=(s.x*W+W+dx*depth*1.65+time*(.42+depth*.85)*motion)%W;
@@ -1244,6 +1382,61 @@
     const a=Math.PI/2+i*Math.PI/5, r=i%2?.020:.046;
     return {x:Math.cos(a)*r,y:starCentre.y+Math.sin(a)*r,z:0};
   });
+  const starRimDust=Array.from({length:70},(_,i)=>({
+    phase:(i+(i*.618034)%1)*10/70,
+    offset:(i*.754878)%1,turn:TAU*((i*.56984)%1),
+    size:.0014+.0019*((i*.438447)%1)
+  }));
+  function drawStarRim(){
+    const p={x:0,y:0,z:0},q=[0,0,0];
+    const lead=(time*1.85)%10, drift=(time*.72)%10;
+    const face=Math.abs(view[8]), opacity=ctx.globalAlpha*(.65+.35*face);
+    ctx.save();ctx.globalCompositeOperation='lighter';ctx.fillStyle='rgb('+theme.hot+')';
+    for(const mote of starRimDust){
+      const phase=(mote.phase+drift)%10,index=Math.floor(phase),t=phase-index;
+      const a=starPoints[index],b=starPoints[(index+1)%10];
+      // The nearest grains hug the facets. The outer grains lift slightly off the rim.
+      const lift=1.012+mote.offset*mote.offset*(.15+.05*Math.sin(time*1.3+mote.turn));
+      p.x=(a.x+(b.x-a.x)*t)*lift;
+      p.y=starCentre.y+(a.y-starCentre.y+(b.y-a.y)*t)*lift;
+      p.z=.006*mote.offset*Math.sin(mote.turn+time*.83);
+      place(p,q);if(covered(q,.07))continue;
+      const wake=(lead-phase+10)%5, crest=Math.exp(-wake*3.8);
+      const twinkle=.5+.5*Math.sin(mote.turn+time*2.1);
+      const size=Math.max(.70,scale*mote.size)*(1+.42*crest);
+      ctx.globalAlpha=opacity*(.28+.36*twinkle+.35*crest);
+      if(crest>.24){
+        const glow=size*(2.7+1.5*crest);
+        ctx.drawImage(glowSprites[0],q[0]-glow,q[1]-glow,2*glow,2*glow);
+      }
+      ctx.fillRect(q[0]-size*.5,q[1]-size*.5,size,size);
+    }
+    // Each of the two travelling crests sheds five fading grains when it rounds a tip.
+    for(let i=0;i<10;i+=2){
+      const age=(lead-i+10)%5;
+      if(age>=1)continue;
+      const tip=starPoints[i],dx=tip.x/.046,dy=(tip.y-starCentre.y)/.046;
+      place(tip,q);
+      if(!covered(q,.07)){
+        ctx.globalAlpha=opacity*(1-age)**2;
+        sparkle(q[0],q[1],scale*.012,.86,-.16);
+      }
+      for(let j=0;j<5;j++){
+        const release=age-j*.055;
+        if(release<=0)continue;
+        const angle=j*2.4+i, reach=release*(.010+.003*j);
+        const fan=Math.sin(angle)*reach*.62;
+        p.x=tip.x+dx*reach-dy*fan;
+        p.y=tip.y+dy*reach+dx*fan;
+        p.z=reach*.70*Math.cos(angle);
+        place(p,q);if(covered(q,.07))continue;
+        const radius=Math.max(.55,scale*.0019)*(1-.43*release);
+        ctx.globalAlpha=opacity*(1-age)*Math.min(1,release*15);
+        ctx.beginPath();ctx.arc(q[0],q[1],radius,0,TAU);ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
   function drawTopper(){
     const centre=place(starCentre);
     if(covered(centre,.085))return;
@@ -1257,6 +1450,7 @@
       const a=outer[i],b=outer[(i+1)%10];ctx.fillStyle=(theme===palettes.frost?ice:facets)[i];
       ctx.beginPath();ctx.moveTo(ridge[0],ridge[1]);ctx.lineTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.closePath();ctx.fill();
     }
+    drawStarRim();
     sparkle(ridge[0],ridge[1],r*.35,.92);
     sparkle(outer[0][0],outer[0][1],r*(.19+.09*Math.sin(time*2)),.94);
   }
@@ -2929,6 +3123,112 @@
   window.addEventListener('storage',event=>{
     if(event.key!==storageKey&&event.key!==null)return;
     savedName=(event.newValue||'').trim();showName(true);
+  });
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+  const element=id=>document.getElementById(id);
+  const card=element('card'),block=element('wishBlock'),preview=element('wishText');
+  const edit=element('wishEdit'),label=element('wishEditLabel'),dialog=element('wishDialog');
+  const input=element('wishInput'),count=element('wishCount'),copy=element('wishCopy');
+  const feedback=element('wishFeedback'),linkField=element('wishLink');
+  const storageKey='noel.tree.wish.v1',limit=80;
+  const publicPage='https://liuwenzhi271012-ux.github.io/christmas-tree/';
+  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
+  function characters(value){
+    return segmenter?Array.from(segmenter.segment(value),part=>part.segment):Array.from(value);
+  }
+  function clean(value){
+    return characters((value||'').replace(/\r\n?/g,'\n').trim()).slice(0,limit).join('');
+  }
+  function sharedWish(){
+    return clean(new URLSearchParams(location.hash.slice(1)).get('wish'));
+  }
+  let localWish='';
+  try{localWish=clean(localStorage.getItem(storageKey));}catch{}
+  let received=sharedWish(),composing=false,revision=0;
+
+  function renderWish(){
+    const value=received||localWish;
+    preview.textContent=value;
+    preview.hidden=!value;
+    label.textContent=value?'编辑祝福':'写祝福';
+  }
+  function reveal(){
+    renderWish();
+    block.hidden=false;
+  }
+  function announce(message){
+    feedback.textContent=message;
+    feedback.hidden=!message;
+  }
+  function updateDraft(){
+    revision++;
+    const parts=characters(input.value);
+    if(parts.length>limit && !composing)input.value=parts.slice(0,limit).join('');
+    count.textContent=(composing?parts.length:Math.min(limit,parts.length))+' / '+limit;
+    copy.disabled=composing||!input.value.trim();
+    linkField.hidden=true;
+    announce(parts.length>limit&&!composing?'最多可写 80 个字，已保留前 80 个。':'');
+  }
+  function openEditor(){
+    if(block.hidden||card.inert||dialog.open)return;
+    input.value=received||localWish;
+    updateDraft();
+    dialog.showModal();
+    input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);
+  }
+  card.addEventListener('tree:cinematic-complete',reveal,{once:true});
+  if(card.hasAttribute('data-cinematic-complete'))reveal();
+  edit.addEventListener('click',openEditor);
+  preview.addEventListener('click',openEditor);
+  input.addEventListener('compositionstart',()=>{composing=true;});
+  input.addEventListener('compositionend',()=>{composing=false;updateDraft();});
+  input.addEventListener('input',updateDraft);
+  element('wishClose').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('close',()=>{revision++;composing=false;});
+  element('wishForm').addEventListener('submit',event=>{
+    event.preventDefault();
+    if(composing)return;
+    localWish=clean(input.value);
+    let persisted=true;
+    try{
+      if(localWish)localStorage.setItem(storageKey,localWish);
+      else localStorage.removeItem(storageKey);
+    }catch{persisted=false;}
+    if(received){
+      // A saved edit belongs to this browser. Keep the original gift link reusable.
+      const address=new URL(location.href),params=new URLSearchParams(address.hash.slice(1));
+      params.delete('wish');address.hash=params.toString();
+      try{history.replaceState(history.state,'',address.href);}catch{location.hash=address.hash;}
+      received='';
+    }
+    renderWish();
+    if(persisted)dialog.close();
+    else announce('已更新本次展示。当前浏览器无法保存，复制祝福链接可留存这段话。');
+  });
+  copy.addEventListener('click',async()=>{
+    const draft=clean(input.value);
+    if(!draft||composing)return;
+    const version=revision,url=new URL(publicPage);
+    url.hash=new URLSearchParams({wish:draft}).toString();
+    try{
+      await navigator.clipboard.writeText(url.href);
+      if(version===revision&&dialog.open)announce('祝福链接已复制，可以发给朋友了。');
+    }catch{
+      if(version!==revision||!dialog.open)return;
+      linkField.value=url.href;linkField.hidden=false;
+      announce('请复制下方已选中的祝福链接。');
+      linkField.focus();linkField.select();
+    }
+  });
+  window.addEventListener('hashchange',()=>{received=sharedWish();renderWish();});
+  window.addEventListener('storage',event=>{
+    if(event.key!==storageKey&&event.key!==null)return;
+    localWish=clean(event.newValue);renderWish();
   });
 })();
 </script>
