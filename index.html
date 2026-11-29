@@ -245,6 +245,31 @@
   .intro-skip { border: 0; background: none; padding: 5px 2px; color: var(--gold); font-size: inherit; pointer-events: auto; }
   .intro-skip:hover { text-decoration: underline; }
   @media (max-width: 360px) { .intro-hud { gap: 6px; } .intro-meter { width: 18px; } }
+  #gestureToggle { position: relative; }
+  #gestureToggle[aria-expanded="true"], #gestureToggle[aria-pressed="true"], #gestureToggle[data-active="true"] { color: var(--gold); border-color: var(--gold); }
+  #gestureToggle[aria-pressed="true"]::after, #gestureToggle[data-active="true"]::after {
+    content: ""; position: absolute; right: 3px; top: 1px; width: 7px; height: 7px; border-radius: 50%; background: #a0d2af; box-shadow: 0 0 0 2px #291c22;
+  }
+  #gesturePanel { width: min(320px,calc(100% - 32px)); }
+  #gesturePanel .sound-heading { margin-bottom: 11px; }
+  #gesturePanel .sound-heading h2 { color: var(--ink); }
+  .gesture-guide { margin: 0; padding: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 13px; font-size: 12px; line-height: 1.55; }
+  .gesture-guide dt { color: var(--gold); font-weight: 600; }
+  .gesture-guide dd { margin: 0; color: var(--ink); }
+  #gestureVideo { display: block; width: 100%; height: auto; max-height: min(170px,24svh); margin: 12px 0 0; border: 1px solid var(--line); border-radius: 8px; background: #100c12; object-fit: contain; transform: scaleX(-1); }
+  #gestureStatus { margin: 13px 0 8px; line-height: 1.5; font-size: 12px; color: var(--gold); overflow-wrap: anywhere; }
+  #gesturePanel .sound-help { margin-top: 10px; }
+  @media (max-width: 720px) { .actions { gap: 6px; } }
+  @media (max-width: 420px) {
+    .actions .action.photo-add { width: 34px; padding: 0; }
+    .photo-add span { display: none; }
+    #gestureToggle { gap: 5px; padding: 0 9px; }
+  }
+  @media (max-width: 340px) {
+    .actions { gap: 4px; } #gestureToggle { width: 34px; padding: 0; } #gestureToggle span { display: none; }
+    header .brand { gap: 4px; } header .brand span { font-size: 25px; }
+  }
+  @media (max-width: 300px) { header .brand svg { display: none; } }
 </style>
 </head>
 <body>
@@ -268,6 +293,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m5 17 4.5-4 3.2 2.7 2.5-2 3.8 3.3M18 2v5m-2.5-2.5h5"/></svg>
         <span>添加照片</span>
       </button>
+      <button class="action" id="gestureToggle" type="button" aria-label="摄像头手势" title="摄像头手势" aria-expanded="false" aria-controls="gesturePanel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V6.3a1.5 1.5 0 0 1 3 0V11m0-3.4V4.7a1.5 1.5 0 0 1 3 0V11m0-3.8V6a1.5 1.5 0 0 1 3 0v6m0-2.3a1.5 1.5 0 0 1 3 0v4.1c0 4.8-2.6 7.4-6.7 7.4-2.6 0-4.2-1.4-5.7-3.4l-3.8-5.1a1.6 1.6 0 0 1 2.4-2L8 13z"/></svg>
+        <span>手势</span>
+      </button>
       <div class="music-switch">
         <button class="action" id="music" type="button" aria-label="开启音乐" aria-pressed="false" title="开启音乐">
           <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="musicLabel">音乐</span>
@@ -281,6 +310,23 @@
       </button>
     </div>
   </header>
+  <section id="gesturePanel" class="sound-panel" aria-labelledby="gestureTitle" hidden>
+    <div class="sound-heading">
+      <h2 id="gestureTitle">摄像头手势</h2>
+      <button class="sound-close" id="gestureDismiss" type="button" aria-label="收起手势面板" title="收起面板"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <dl class="gesture-guide">
+      <dt>旋转</dt><dd>张开一只手，上下或左右移动手掌。</dd>
+      <dt>缩放</dt><dd>捏合拇指和食指，上移放大，下移缩小。</dd>
+    </dl>
+    <video id="gestureVideo" aria-label="镜像摄像头预览" muted playsinline autoplay disablepictureinpicture hidden></video>
+    <p id="gestureStatus" role="status" aria-live="polite" aria-atomic="true">摄像头已关闭</p>
+    <div class="sound-tools">
+      <button type="button" class="sound-btn primary" id="gestureStart">开启摄像头</button>
+      <button type="button" class="sound-btn" id="gestureStop" hidden>关闭摄像头</button>
+    </div>
+    <p class="sound-help">画面仅在本机识别。收起面板后仍可使用手势。</p>
+  </section>
   <section id="musicPanel" class="sound-panel" aria-labelledby="soundTitle" hidden>
     <div class="sound-heading">
       <h2 id="soundTitle">音乐与视频</h2>
@@ -2265,6 +2311,59 @@
     const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?H:1);
     changeZoom(Math.exp(-clamp(pixels,-120,120)*.00135));
   },{passive:false});
+  let cameraHand=null;
+  function applyCameraHand(points,now,aspect=1){
+    if(!points || points.length!==21 || points.some(p=>!p || !Number.isFinite(p.x) || !Number.isFinite(p.y))){
+      cameraHand=null;return '请将一只手放入画面';
+    }
+    if(pointers.size || placementActive() || !photoViewer.hidden || document.querySelector('dialog[open]')){
+      cameraHand=null;return '当前操作结束后可继续手势控制';
+    }
+    // Measure finger geometry in square camera units, independently of the preview crop.
+    const ratio=Number.isFinite(aspect) && aspect>0?aspect:1;
+    const distance=(a,b)=>Math.hypot((points[a].x-points[b].x)*ratio,points[a].y-points[b].y);
+    const palm=Math.max(distance(5,17),distance(0,9));
+    if(palm<.045){cameraHand=null;return '请将手靠近摄像头';}
+    const gap=distance(4,8)/palm;
+    const fresh=!cameraHand || now-cameraHand.time>350 || now<=cameraHand.time;
+    if(fresh)cameraHand={pose:'rest',candidate:'rest',since:now,time:now};
+    const hand=cameraHand;
+    let extended=0;
+    for(const base of [5,9,13,17]){
+      const tip=base+3,joint=base+1;
+      if(distance(base,tip)>.8*(distance(base,joint)+distance(joint,tip)) &&
+        distance(0,tip)>distance(0,joint)+palm*.12)extended++;
+    }
+    const pinched=gap<(hand.pose==='pinch'?.46:.30) && distance(0,8)>.65*palm;
+    const pose=pinched?'pinch':extended>=(hand.pose==='open'?2:3)?'open':'rest';
+    const status=pose==='open'?'张掌 · 移动手掌旋转':pose==='pinch'?'捏合 · 上移放大，下移缩小':'张开手掌或捏合拇指与食指';
+    // Use the palm rather than the fingertips so curling a finger never rotates the tree.
+    const x=1-(points[0].x+points[5].x+points[9].x+points[13].x+points[17].x)/5;
+    const y=pose==='pinch'?(points[4].y+points[8].y)/2:
+      (points[0].y+points[5].y+points[9].y+points[13].y+points[17].y)/5;
+    const dt=now-hand.time;hand.time=now;
+    if(pose!==hand.candidate){hand.candidate=pose;hand.since=now;}
+    if(pose==='rest' || pose!==hand.pose || fresh || Math.hypot(x-hand.x,y-hand.y)>.24){
+      if(pose==='rest' || now-hand.since>=90)hand.pose=pose;
+      hand.x=hand.anchorX=x;hand.y=hand.anchorY=y;
+      return status;
+    }
+    const blend=1-Math.exp(-dt/55);
+    hand.x+=(x-hand.x)*blend;hand.y+=(y-hand.y)*blend;
+    // These anchors accumulate small deliberate motions while absorbing landmark jitter.
+    const dx=hand.x-hand.anchorX,dy=hand.y-hand.anchorY;
+    const ax=Math.abs(dx)>.004?dx:0,ay=Math.abs(dy)>.004?dy:0;
+    if(!(pose==='pinch'?ay:ax || ay))return status;
+    if(ax)hand.anchorX=hand.x;
+    if(ay)hand.anchorY=hand.y;
+    takeShotCamera();
+    if(pose==='pinch')changeZoom(Math.exp(-clamp(ay,-.10,.10)*2.8));
+    else{
+      changeOrientation(clamp(ay,-.10,.10)*4.2,clamp(ax,-.10,.10)*5.6,0);
+      requestSceneUpdate();
+    }
+    return status;
+  }
   canvas.addEventListener('keydown',e=>{
     const keys={ArrowLeft:[0,-.15,0],ArrowRight:[0,.15,0],ArrowUp:[-.15,0,0],ArrowDown:[.15,0,0],q:[0,0,.15],e:[0,0,-.15]};
     if(!Object.hasOwn(keys,e.key)&&!['Home','+','=','-',' '].includes(e.key))return;e.preventDefault();
@@ -2329,6 +2428,7 @@
   let track=builtinTrack, media=null, command=0, playPending=false;
 
   function showMusicPanel(open,returnFocus=false){
+    if(open)showGesturePanel(false);
     musicPanel.hidden=!open;musicOptions.setAttribute('aria-expanded',String(open));
     if(returnFocus)musicOptions.focus();
   }
@@ -2601,6 +2701,138 @@
     if(!entry){feedback('请粘贴 QQ 音乐、网易云或 B 站的分享链接，也可输入 BV 号、QQ 歌曲 MID 或音频文件直链。');soundUrl.focus();return;}
     selectTrack(entry);playTrack();
   });
+  const gestureToggle=document.getElementById('gestureToggle'),gesturePanel=document.getElementById('gesturePanel');
+  const gestureVideo=document.getElementById('gestureVideo'),gestureStatus=document.getElementById('gestureStatus');
+  const gestureStart=document.getElementById('gestureStart'),gestureStop=document.getElementById('gestureStop');
+  let cameraSession=null;
+  function showGesturePanel(open,restoreFocus=false){
+    if(open)showMusicPanel(false);
+    gesturePanel.hidden=!open;gestureToggle.setAttribute('aria-expanded',String(open));
+    if(restoreFocus)gestureToggle.focus();
+  }
+  function cameraStatus(text){
+    if(gestureStatus.textContent!==text)gestureStatus.textContent=text;
+  }
+  function stopCamera(message='摄像头已关闭'){
+    const session=cameraSession;
+    cameraSession=null;
+    if(session){
+      clearTimeout(session.next);clearTimeout(session.timeout);
+      session.worker?.terminate();
+      if(session.workerUrl)URL.revokeObjectURL(session.workerUrl);
+      session.stream?.getTracks().forEach(track=>track.stop());
+    }
+    gestureVideo.pause();gestureVideo.srcObject=null;gestureVideo.hidden=true;
+    gestureStart.hidden=false;gestureStop.hidden=true;
+    gestureToggle.dataset.active='false';applyCameraHand(null,performance.now());
+    cameraStatus(message);
+    if(document.activeElement===gestureStop)gestureStart.focus();
+  }
+  // This function runs in a dedicated classic worker, keeping synchronous WASM inference off the render thread.
+  function runHandWorker(){
+    let model;
+    self.onmessage=async({data})=>{
+      if(data.type==='init'){
+        try{
+          const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
+          const {FilesetResolver,HandLandmarker}=await import(base+'/vision_bundle.mjs');
+          const files=await FilesetResolver.forVisionTasks(base+'/wasm');
+          model=await HandLandmarker.createFromOptions(files,{
+            baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'CPU'},
+            canvas:new OffscreenCanvas(1,1),runningMode:'VIDEO',numHands:1
+          });
+          self.postMessage({type:'ready'});
+        }catch{self.postMessage({type:'load-error'});}
+        return;
+      }
+      const bitmap=data.bitmap;
+      try{
+        const result=model.detectForVideo(bitmap,data.now);
+        self.postMessage({type:'hand',points:result.landmarks[0]||null,now:data.now,aspect:bitmap.width/bitmap.height});
+      }catch{self.postMessage({type:'frame-error'});}
+      finally{bitmap.close();}
+    };
+  }
+  function startTracking(session){
+    session.workerUrl=URL.createObjectURL(new Blob(['('+runHandWorker.toString()+')();'],{type:'text/javascript'}));
+    const worker=new Worker(session.workerUrl);
+    session.worker=worker;
+    const fail=message=>{if(cameraSession===session)stopCamera(message);};
+    function schedule(delay){session.next=setTimeout(sendFrame,delay);}
+    async function sendFrame(){
+      if(cameraSession!==session)return;
+      if(gestureVideo.readyState<2 || session.lastFrame===gestureVideo.currentTime){schedule(75);return;}
+      session.lastFrame=gestureVideo.currentTime;
+      const now=performance.now();
+      try{
+        const bitmap=await createImageBitmap(gestureVideo);
+        if(cameraSession!==session){bitmap.close();return;}
+        try{worker.postMessage({type:'frame',bitmap,now},[bitmap]);}
+        catch(error){bitmap.close();throw error;}
+      }catch{fail('无法读取摄像头画面，请关闭后重试。');}
+    }
+    const loadFailure='手势识别组件未能载入。请检查网络，或用新版 Chrome、Edge、Safari 重试。';
+    session.timeout=setTimeout(()=>fail(loadFailure),90000);
+    worker.onerror=()=>fail(loadFailure);
+    worker.onmessageerror=()=>fail('手势识别中断，请重新开启。');
+    worker.onmessage=({data})=>{
+      if(cameraSession!==session)return;
+      if(data.type==='ready'){
+        clearTimeout(session.timeout);
+        cameraStatus('请在镜头前张开一只手');schedule(0);
+      }else if(data.type==='hand'){
+        cameraStatus(applyCameraHand(data.points,data.now,data.aspect));
+        schedule(Math.max(0,85-(performance.now()-data.now)));
+      }else fail(data.type==='load-error'?loadFailure:'摄像头识别中断，请重新开启。');
+    };
+    worker.postMessage({type:'init'});
+  }
+  async function startCamera(){
+    if(cameraSession)return;
+    if(!window.isSecureContext || !navigator.mediaDevices?.getUserMedia){
+      cameraStatus('请在支持摄像头的系统浏览器中打开此 HTTPS 网址。');return;
+    }
+    if(!window.Worker || !window.OffscreenCanvas || !window.createImageBitmap){
+      cameraStatus('此浏览器暂不支持手势识别，请使用新版 Chrome、Edge 或 Safari。');return;
+    }
+    const session={stream:null,worker:null,lastFrame:-1};
+    cameraSession=session;
+    gestureStart.hidden=true;gestureStop.hidden=false;gestureStop.focus({preventScroll:true});
+    cameraStatus('请允许使用摄像头');
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+        facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:24}}});
+      if(session!==cameraSession){stream.getTracks().forEach(track=>track.stop());return;}
+      session.stream=stream;
+      stream.getVideoTracks()[0].addEventListener('ended',()=>{
+        if(cameraSession===session)stopCamera('摄像头已断开，可重新开启。');
+      },{once:true});
+      gestureVideo.muted=true;gestureVideo.srcObject=stream;gestureVideo.hidden=false;
+      gestureToggle.dataset.active='true';
+      cameraStatus('正在载入本机手势识别，首次开启可能需要片刻…');
+      await gestureVideo.play();
+      if(session===cameraSession)startTracking(session);
+    }catch(error){
+      if(cameraSession!==session)return;
+      const messages={NotAllowedError:'未获得摄像头权限。请在浏览器的网站设置中允许摄像头后重试。',
+        NotFoundError:'未找到摄像头。请连接摄像头后重试。',NotReadableError:'摄像头暂不可用，请检查设备或关闭占用它的应用。'};
+      stopCamera(messages[error.name]||'无法启动摄像头手势，请用系统浏览器重试。');
+    }
+  }
+  gestureToggle.addEventListener('click',()=>showGesturePanel(gesturePanel.hidden));
+  document.getElementById('gestureDismiss').addEventListener('click',()=>showGesturePanel(false,true));
+  gestureStart.addEventListener('click',startCamera);
+  gestureStop.addEventListener('click',()=>stopCamera());
+  document.addEventListener('pointerdown',event=>{
+    if(!gesturePanel.hidden && !gesturePanel.contains(event.target) && !gestureToggle.contains(event.target))showGesturePanel(false);
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !gesturePanel.hidden){showGesturePanel(false,true);event.preventDefault();}
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && cameraSession)stopCamera('切换到后台时已关闭摄像头，可重新开启。');
+  });
+  window.addEventListener('pagehide',()=>{if(cameraSession)stopCamera();});
   const qqPreset=parseMusicLink(seasonalTracks.qq.link);
   const qqButton=platformChoices.find(button=>button.dataset.soundPlatform==='qq');
   qqButton.href=qqPreset.app;qqButton.target=qqPreset.webOnly?'_blank':'_self';
